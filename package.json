@@ -26,7 +26,7 @@
   "scripts": {
     "build:plugin": "node scripts/build-plugin.mjs",
     "install:local": "node scripts/install-local-plugin.mjs",
-    "deploy": "node scripts/deploy-cloudflare.mjs",
+    "deploy": "node --use-env-proxy scripts/deploy-cloudflare.mjs",
     "typecheck": "npm --prefix worker exec tsc -- --noEmit"
   },
   "devDependencies": {

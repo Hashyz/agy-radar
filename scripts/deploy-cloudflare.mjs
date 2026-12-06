@@ -48,13 +48,21 @@ async function main() {
   // 3. Ensure D1 database exists (without dirtying tracked worker/wrangler.toml!)
   console.log('[3/5] Provisioning Cloudflare D1 database (agy-radar-db)...');
   let dbId = '';
-  const listRes = runWrangler(['d1', 'list', '--json']);
-  if (listRes.status === 0 && listRes.stdout) {
-    try {
-      const dbs = JSON.parse(listRes.stdout);
-      const found = dbs.find((d) => d.name === 'agy-radar-db');
-      if (found?.uuid) dbId = found.uuid;
-    } catch {}
+  const existingDeployToml = path.join(workerDir, 'wrangler.deploy.toml');
+  if (fs.existsSync(existingDeployToml)) {
+    const m = fs.readFileSync(existingDeployToml, 'utf8').match(/database_id\s*=\s*"([0-9a-f-]{36})"/i);
+    if (m) dbId = m[1];
+  }
+  if (!dbId) {
+    const listRes = runWrangler(['d1', 'list', '--json']);
+    if (listRes.stdout) {
+      try {
+        const jsonStart = listRes.stdout.indexOf('[');
+        const dbs = JSON.parse(jsonStart >= 0 ? listRes.stdout.slice(jsonStart) : listRes.stdout);
+        const found = dbs.find((d) => d.name === 'agy-radar-db');
+        if (found) dbId = found.uuid || found.database_id || '';
+      } catch {}
+    }
   }
 
   if (!dbId) {
@@ -73,13 +81,12 @@ async function main() {
     console.log(`  Using existing D1 database: ${dbId}`);
   }
 
-  // Write gitignored deploy config inside worker/.wrangler/deploy.toml so repo stays free of personal UUIDs
-  const deployConfigDir = path.join(workerDir, '.wrangler');
-  fs.mkdirSync(deployConfigDir, { recursive: true });
+  // Write gitignored deploy config inside worker/wrangler.deploy.toml so repo stays free of personal UUIDs
   const baseToml = fs.readFileSync(path.join(workerDir, 'wrangler.toml'), 'utf8');
   const deployToml = `${baseToml.trim()}\ndatabase_id = "${dbId}"\n`;
-  const deployTomlPath = path.join(deployConfigDir, 'deploy.toml');
-  fs.writeFileSync(deployTomlPath, deployToml, 'utf8');
+  const deployTomlRel = 'wrangler.deploy.toml';
+  const deployTomlAbs = path.join(workerDir, deployTomlRel);
+  fs.writeFileSync(deployTomlAbs, deployToml, 'utf8');
 
   // 4. Apply schema
   console.log('[4/5] Applying D1 schema migrations...');
@@ -90,7 +97,7 @@ async function main() {
     '--remote',
     '--file=./schema.sql',
     '-c',
-    deployTomlPath,
+    deployTomlRel,
   ]);
   if (mig.status !== 0) {
     console.warn('  Schema note:', (mig.stderr || mig.stdout || '').trim());
@@ -98,7 +105,7 @@ async function main() {
 
   // 5. Deploy Worker
   console.log('[5/5] Deploying Cloudflare Worker (agy-radar)...');
-  const dep = runWrangler(['deploy', '-c', deployTomlPath]);
+  const dep = runWrangler(['deploy', '-c', deployTomlRel]);
   const depOut = (dep.stdout || '') + '\n' + (dep.stderr || '');
   if (dep.status !== 0) {
     console.error('Deploy failed:\n', depOut);
@@ -114,6 +121,18 @@ async function main() {
 
   const workerUrl = urlMatch[0];
   console.log(`\n🚀 Live Worker URL: ${workerUrl}`);
+
+  // Wait up to 45s for brand-new workers.dev TLS certificate propagation on first deploy
+  for (let attempt = 1; attempt <= 9; attempt++) {
+    try {
+      const h = await fetch(`${workerUrl}/api/health`);
+      if (h.ok) break;
+    } catch {}
+    if (attempt === 1) {
+      console.log('  Waiting for Cloudflare edge TLS certificate propagation...');
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
 
   // Auto-configure local plugin + create initial room if not already pointing at this Worker
   const cfgPath = path.join(os.homedir(), '.gemini', 'config', 'agy-radar-config.json');
