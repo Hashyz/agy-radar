@@ -27,7 +27,6 @@ export function handlePowerShellInstaller(url: URL): Response {
 & {
   try {
     $ErrorActionPreference = "Stop"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
     $ServerUrl = "${origin}"
     $InviteCode = "${invite}"
     $PresetName = "${presetName}"
@@ -51,27 +50,33 @@ export function handlePowerShellInstaller(url: URL): Response {
     New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
     New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
 
+    $env:NODE_USE_ENV_PROXY = "1"
+    $env:AGY_SERVER_URL = $ServerUrl
+    $env:AGY_INVITE_CODE = $InviteCode
+    $env:AGY_PLUGIN_DIR = $PluginDir
+    $env:AGY_CONFIG_PATH = $ConfigPath
+
     Write-Host "  [1/3] Downloading plugin bundle..." -ForegroundColor Cyan
-    $Bundle = Invoke-RestMethod -Method Get -Uri "$ServerUrl/plugin-bundle.json" -TimeoutSec 25
-    $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-
-    foreach ($Prop in $Bundle.files.PSObject.Properties) {
-      $RelPath = $Prop.Name -replace "/", [System.IO.Path]::DirectorySeparatorChar
-      $DestPath = Join-Path $PluginDir $RelPath
-      $ParentDir = Split-Path -Parent $DestPath
-      if (-not (Test-Path $ParentDir)) {
-        New-Item -ItemType Directory -Force -Path $ParentDir | Out-Null
-      }
-      try {
-        [System.IO.File]::WriteAllText($DestPath, [string]$Prop.Value, $Utf8NoBom)
-      } catch {
-        # Ignore file-lock if mcp-server.mjs is already open in a running Antigravity session
-      }
-    }
-
-    # Write default server fallback into plugin root
-    $DefaultServerJson = @{ serverUrl = $ServerUrl; defaultInviteCode = $InviteCode } | ConvertTo-Json
-    [System.IO.File]::WriteAllText((Join-Path $PluginDir "default-server.json"), $DefaultServerJson, $Utf8NoBom)
+    $DlScript = @'
+const fs = require("fs");
+const path = require("path");
+(async () => {
+  const res = await fetch(process.env.AGY_SERVER_URL + "/plugin-bundle.json");
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const bundle = await res.json();
+  for (const [rel, content] of Object.entries(bundle.files || {})) {
+    const dest = path.join(process.env.AGY_PLUGIN_DIR, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    try { fs.writeFileSync(dest, content, "utf8"); } catch {}
+  }
+  fs.writeFileSync(
+    path.join(process.env.AGY_PLUGIN_DIR, "default-server.json"),
+    JSON.stringify({ serverUrl: process.env.AGY_SERVER_URL, defaultInviteCode: process.env.AGY_INVITE_CODE || "" }, null, 2)
+  );
+})().catch(e => { console.error(e.message || e); process.exit(1); });
+'@
+    $DlScript | & $NodeExe -
+    if ($LASTEXITCODE -ne 0) { throw "Failed to download plugin bundle from $ServerUrl" }
 
     $ExistingConfig = $null
     if (Test-Path $ConfigPath) {
@@ -92,27 +97,38 @@ export function handlePowerShellInstaller(url: URL): Response {
         } catch {}
       }
       Write-Host "  [2/3] Joining room $InviteCode as '$DisplayName'..." -ForegroundColor Cyan
-      $JoinBody = @{ inviteCode = $InviteCode; displayName = $DisplayName } | ConvertTo-Json
-      $JoinResp = Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/rooms/join" -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($JoinBody)) -TimeoutSec 20
-      if (-not $JoinResp.ok) {
-        throw "Failed to join room: $($JoinResp.error)"
-      }
-      $NewCfg = @{
-        serverUrl = $ServerUrl
-        roomId = $JoinResp.room.id
-        roomName = $JoinResp.room.name
-        inviteCode = $JoinResp.room.inviteCode
-        viewToken = $JoinResp.room.viewToken
-        dashboardUrl = $JoinResp.room.dashboardUrl
-        memberId = $JoinResp.member.id
-        displayName = $JoinResp.member.displayName
-        avatarColor = $JoinResp.member.avatarColor
-        memberToken = $JoinResp.member.memberToken
-      } | ConvertTo-Json -Depth 5
-      [System.IO.File]::WriteAllText($ConfigPath, $NewCfg, $Utf8NoBom)
-      Write-Host "  Joined room '$($JoinResp.room.name)'!" -ForegroundColor Green
+      $env:AGY_DISPLAY_NAME = $DisplayName
+      $JoinScript = @'
+const fs = require("fs");
+(async () => {
+  const res = await fetch(process.env.AGY_SERVER_URL + "/api/rooms/join", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inviteCode: process.env.AGY_INVITE_CODE, displayName: process.env.AGY_DISPLAY_NAME })
+  });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || "Join failed");
+  const nextCfg = {
+    serverUrl: process.env.AGY_SERVER_URL,
+    roomId: data.room.id,
+    roomName: data.room.name,
+    inviteCode: data.room.inviteCode,
+    viewToken: data.room.viewToken,
+    dashboardUrl: data.room.dashboardUrl,
+    memberId: data.member.id,
+    displayName: data.member.displayName,
+    avatarColor: data.member.avatarColor,
+    memberToken: data.member.memberToken
+  };
+  fs.writeFileSync(process.env.AGY_CONFIG_PATH, JSON.stringify(nextCfg, null, 2));
+  console.log("  Joined room: " + data.room.name);
+})().catch(e => { console.error(e.message || e); process.exit(1); });
+'@
+      $JoinScript | & $NodeExe -
+      if ($LASTEXITCODE -ne 0) { throw "Failed to join room $InviteCode" }
     } else {
       if (-not $ExistingConfig) {
+        $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         $InitCfg = @{ serverUrl = $ServerUrl } | ConvertTo-Json
         [System.IO.File]::WriteAllText($ConfigPath, $InitCfg, $Utf8NoBom)
       }
@@ -121,7 +137,6 @@ export function handlePowerShellInstaller(url: URL): Response {
 
     Write-Host "  [3/3] Syncing your live Antigravity quota & credits..." -ForegroundColor Cyan
     try {
-      $env:NODE_USE_ENV_PROXY = "1"
       & $NodeExe (Join-Path $PluginDir "bin\\collector.mjs") --push
     } catch {
       Write-Host "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
@@ -140,7 +155,7 @@ export function handlePowerShellInstaller(url: URL): Response {
   } catch {
     Write-Host ""
     Write-Host "  [!] Installer Error: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "  Tip: If your ISP blocks *.workers.dev directly, run inside Antigravity's terminal (Ctrl+\`) or with your VPN/Proxy active." -ForegroundColor Yellow
+    Write-Host "  Tip: If your network blocks *.workers.dev directly, run this inside Antigravity's terminal (Ctrl+\`) or turn on your VPN/Proxy." -ForegroundColor Yellow
   }
   if ([Environment]::UserInteractive) {
     Write-Host ""

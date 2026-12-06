@@ -130,16 +130,16 @@ async function main() {
   const workerUrl = urlMatch[0];
   console.log(`\n🚀 Live Worker URL: ${workerUrl}`);
 
-  // Wait up to 45s for brand-new workers.dev TLS certificate propagation on first deploy
-  for (let attempt = 1; attempt <= 9; attempt++) {
+  // Wait up to 20s for brand-new workers.dev TLS certificate propagation on first deploy
+  for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      const h = await fetch(`${workerUrl}/api/health`);
+      const h = await fetch(`${workerUrl}/api/health`, { signal: AbortSignal.timeout(4000) });
       if (h.ok) break;
     } catch {}
     if (attempt === 1) {
       console.log('  Waiting for Cloudflare edge TLS certificate propagation...');
     }
-    await new Promise((r) => setTimeout(r, 5000));
+    await new Promise((r) => setTimeout(r, 2000));
   }
 
   // Auto-configure local plugin + create initial room if not already pointing at this Worker
@@ -195,7 +195,7 @@ async function main() {
       console.log(`🎉 Room Ready: ${data.room.name} (Invite Code: ${data.room.inviteCode})`);
       console.log(`🌐 Web Dashboard: ${data.room.dashboardUrl}`);
       console.log('\nSend either 1-liner below to your friends to install & join:');
-      console.log(`  Windows (PowerShell): irm "${workerUrl}/install.ps1?invite=${data.room.inviteCode}" | iex`);
+      console.log(`  Windows (PowerShell): curl.exe -fsSL "${workerUrl}/install.ps1?invite=${data.room.inviteCode}" | iex`);
       console.log(`  macOS / Linux:        curl -fsSL "${workerUrl}/install.sh?invite=${data.room.inviteCode}" | sh`);
       console.log('============================================================\n');
     }
