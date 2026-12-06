@@ -203,7 +203,7 @@ function render() {
   const elapsedSec = Math.max(0, Math.floor((Date.now() - lastStateMs) / 1000));
   const serverOrigin = (currentState.serverUrl || '').replace(/\/+$/, '');
   const inviteCode = room.inviteCode || '';
-  const ps1Cmd = `curl.exe -fsSL "${serverOrigin}/install.ps1?invite=${inviteCode}" | iex`;
+  const ps1Cmd = `curl.exe -fsSL "${serverOrigin}/install.ps1?invite=${inviteCode}" | Out-String | iex`;
   const shCmd = `curl -fsSL "${serverOrigin}/install.sh?invite=${inviteCode}" | sh`;
 
   const inviteDrawer = showInviteBox

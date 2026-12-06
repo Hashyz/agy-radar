@@ -94,7 +94,7 @@ Open your live Web Dashboard, click **`+ Invite Friend / Plugin`**, and send you
 
 **Windows (PowerShell):**
 ```powershell
-curl.exe -fsSL "https://agy-radar.<your-domain>/install.ps1?invite=AGY-XXXXXX" | iex
+curl.exe -fsSL "https://agy-radar.<your-domain>/install.ps1?invite=AGY-XXXXXX" | Out-String | iex
 ```
 
 **macOS / Linux:**

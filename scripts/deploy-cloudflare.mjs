@@ -195,7 +195,7 @@ async function main() {
       console.log(`🎉 Room Ready: ${data.room.name} (Invite Code: ${data.room.inviteCode})`);
       console.log(`🌐 Web Dashboard: ${data.room.dashboardUrl}`);
       console.log('\nSend either 1-liner below to your friends to install & join:');
-      console.log(`  Windows (PowerShell): curl.exe -fsSL "${workerUrl}/install.ps1?invite=${data.room.inviteCode}" | iex`);
+      console.log(`  Windows (PowerShell): curl.exe -fsSL "${workerUrl}/install.ps1?invite=${data.room.inviteCode}" | Out-String | iex`);
       console.log(`  macOS / Linux:        curl -fsSL "${workerUrl}/install.sh?invite=${data.room.inviteCode}" | sh`);
       console.log('============================================================\n');
     }

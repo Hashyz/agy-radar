@@ -571,7 +571,7 @@ export function handleDashboardHtml(): Response {
       document.getElementById('invCodeText').textContent = invite;
       document.getElementById('invLinkText').textContent = link;
       document.getElementById('invPs1Text').textContent =
-        'curl.exe -fsSL "' + origin + '/install.ps1?invite=' + invite + nameQuery + '" | iex';
+        'curl.exe -fsSL "' + origin + '/install.ps1?invite=' + invite + nameQuery + '" | Out-String | iex';
       document.getElementById('invShText').textContent =
         'curl -fsSL "' + origin + '/install.sh?invite=' + invite + nameQuery + '" | sh';
       document.getElementById('inviteModal').classList.add('open');
