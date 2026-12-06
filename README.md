@@ -94,7 +94,7 @@ Open your live Web Dashboard, click **`+ Invite Friend / Plugin`**, and send you
 
 **Windows (PowerShell):**
 ```powershell
-curl.exe -fsSL "https://agy-radar.<your-subdomain>.workers.dev/install.ps1?invite=AGY-XXXXXX" | iex
+irm "https://agy-radar.<your-domain>/install.ps1?invite=AGY-XXXXXX" | iex
 ```
 
 **macOS / Linux:**
@@ -103,6 +103,14 @@ curl -fsSL "https://agy-radar.<your-subdomain>.workers.dev/install.sh?invite=AGY
 ```
 
 That single line installs the `agy-radar` plugin into `~/.gemini/config/plugins/agy-radar` (zero `npm install` needed on friends' machines), joins your room with a unique per-member token, and syncs their initial usage immediately.
+
+---
+
+## Optional: Unblocked Vercel Edge Gateway (`gateway/`)
+
+If your ISP blocks Cloudflare's free `*.workers.dev` IP range (`104.21.x.x` / `172.67.x.x`), deploy the included zero-cost **Vercel Edge Gateway** (`gateway/`) in front of your Worker. It serves your dashboard, API, and 1-line installers from Vercel's AWS Anycast IP while keeping your Cloudflare D1 database and Cron triggers intact:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FHashyz%2Fagy-radar%2Ftree%2Fmain%2Fgateway&env=UPSTREAM_WORKER_URL&envDescription=Your%20Cloudflare%20Worker%20URL%20(e.g.%20https%3A%2F%2Fagy-radar.you.workers.dev)&project-name=agy-radar)
 
 ---
 

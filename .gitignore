@@ -2,5 +2,8 @@ node_modules/
 worker/node_modules/
 worker/.wrangler/
 worker/wrangler.deploy.toml
+gateway/.vercel/
+gateway/node_modules/
+.vercel/
 .DS_Store
 *.log

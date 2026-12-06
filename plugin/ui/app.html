@@ -2540,7 +2540,7 @@ container holding the app. Specify either width or maxWidth, and either height o
         </button>
       </div>
       ${k$(J.localPreview)}
-    `,z$();return}let r=J.roomData?.room||J.profile||{},i=J.roomData?.members||[],o=Math.max(0,Math.floor((Date.now()-zt)/1e3)),t=(J.serverUrl||"").replace(/\/+$/,""),n=r.inviteCode||"",a=`curl.exe -fsSL "${t}/install.ps1?invite=${n}" | iex`,s=`curl -fsSL "${t}/install.sh?invite=${n}" | sh`,c=Us?`<div class="card">
+    `,z$();return}let r=J.roomData?.room||J.profile||{},i=J.roomData?.members||[],o=Math.max(0,Math.floor((Date.now()-zt)/1e3)),t=(J.serverUrl||"").replace(/\/+$/,""),n=r.inviteCode||"",a=`irm "${t}/install.ps1?invite=${n}" | iex`,s=`curl -fsSL "${t}/install.sh?invite=${n}" | sh`,c=Us?`<div class="card">
         <div style="font-weight:700; margin-bottom:6px;">Invite Friends (${re(n)})</div>
         <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">
           Click any box below to copy. Running the command installs this plugin and joins your room automatically:
