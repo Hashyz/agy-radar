@@ -149,7 +149,7 @@ async function main() {
     if (fs.existsSync(cfgPath)) existing = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   } catch {}
 
-  if (existing.serverUrl !== workerUrl || !existing.memberToken) {
+  if (!existing.serverUrl || !existing.memberToken) {
     const displayName = os.userInfo().username || 'Founder';
     const resp = await fetch(`${workerUrl}/api/rooms/create`, {
       method: 'POST',
