@@ -8,7 +8,10 @@
         "${PLUGIN_ROOT}",
         "--data-dir",
         "${PLUGIN_DATA}"
-      ]
+      ],
+      "env": {
+        "NODE_USE_ENV_PROXY": "1"
+      }
     }
   }
 }

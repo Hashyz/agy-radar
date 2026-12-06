@@ -21,6 +21,9 @@ function runWrangler(args, opts = {}) {
 }
 
 async function main() {
+  if (!process.env.NODE_USE_ENV_PROXY) {
+    process.env.NODE_USE_ENV_PROXY = '1';
+  }
   console.log('\n✦ Antigravity Quota Radar (agy-radar) — 1-Command Cloudflare Deployer\n');
 
   // 1. Rebuild plugin & sync bundle

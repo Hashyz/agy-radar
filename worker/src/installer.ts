@@ -111,6 +111,7 @@ if ($AlreadyJoinedSame) {
 
 Write-Host "  [3/3] Syncing your live Antigravity quota & credits..." -ForegroundColor Cyan
 try {
+  $env:NODE_USE_ENV_PROXY = "1"
   & node (Join-Path $PluginDir "bin\\collector.mjs") --push
 } catch {
   Write-Host "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
@@ -166,7 +167,7 @@ CONFIG_PATH="$CONFIG_DIR/agy-radar-config.json"
 mkdir -p "$PLUGIN_DIR" "$CONFIG_DIR"
 
 printf "  [1/3] Downloading plugin bundle...\\n"
-SERVER_URL="$SERVER_URL" INVITE_CODE="$INVITE_CODE" PLUGIN_DIR="$PLUGIN_DIR" node -e '
+NODE_USE_ENV_PROXY=1 SERVER_URL="$SERVER_URL" INVITE_CODE="$INVITE_CODE" PLUGIN_DIR="$PLUGIN_DIR" node -e '
 const fs = require("fs");
 const path = require("path");
 (async () => {
@@ -195,7 +196,7 @@ if [ -n "$INVITE_CODE" ] && [ -z "$PRESET_NAME" ] && [ -r /dev/tty ]; then
 fi
 
 printf "  [2/3] Configuring room membership...\\n"
-SERVER_URL="$SERVER_URL" INVITE_CODE="$INVITE_CODE" DISPLAY_NAME="$DISPLAY_NAME" CONFIG_PATH="$CONFIG_PATH" node -e '
+NODE_USE_ENV_PROXY=1 SERVER_URL="$SERVER_URL" INVITE_CODE="$INVITE_CODE" DISPLAY_NAME="$DISPLAY_NAME" CONFIG_PATH="$CONFIG_PATH" node -e '
 const fs = require("fs");
 (async () => {
   const cfgPath = process.env.CONFIG_PATH;
@@ -239,7 +240,7 @@ const fs = require("fs");
 '
 
 printf "  [3/3] Syncing your live Antigravity quota & credits...\\n"
-node "$PLUGIN_DIR/bin/collector.mjs" --push || printf "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)\\n"
+NODE_USE_ENV_PROXY=1 node "$PLUGIN_DIR/bin/collector.mjs" --push || printf "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)\\n"
 
 printf "\\n  ✅ Installed! Open Antigravity -> Side Pane (+) -> Quota Radar anytime.\\n\\n"
 `;

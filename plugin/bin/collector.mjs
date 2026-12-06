@@ -240,9 +240,11 @@ const isMain =
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isMain) {
-  const args = new Set(process.argv.slice(2));
+  const rawArgs = process.argv.slice(2);
+  const args = new Set(rawArgs);
+  const modelArg = rawArgs.find((a) => a.startsWith('--model='))?.slice('--model='.length) || '';
   if (args.has('--push')) {
-    collectAndPushUsage()
+    collectAndPushUsage({ lastModel: modelArg || undefined })
       .then((res) => {
         if (res.ok) {
           console.log(`  Synced usage to room "${res.room?.name || ''}" (${res.room?.inviteCode || ''}).`);
