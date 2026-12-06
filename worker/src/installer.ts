@@ -23,10 +23,10 @@ export function handlePowerShellInstaller(url: URL): Response {
   const invite = (url.searchParams.get('invite') || '').trim().replace(/[^A-Za-z0-9_-]/g, '');
   const presetName = (url.searchParams.get('name') || '').trim().replace(/["`$]/g, '');
 
-  const ps1 = `# Antigravity Quota Radar (agy-radar) — Zero-Dependency Windows Installer
+  const ps1 = `# Antigravity Quota Radar (agy-radar) - Zero-Dependency Windows Installer
 & {
   try {
-    $ErrorActionPreference = "Stop"
+    $ErrorActionPreference = "Continue"
     try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}
     $ServerUrl = "${origin}"
     $InviteCode = "${invite}"
@@ -64,18 +64,18 @@ export function handlePowerShellInstaller(url: URL): Response {
     }
 
     if (-not $NodeExe) {
-      Write-Host "  [0/3] Node.js not found — downloading portable Node.js v22.15.0 (~30 MB, one-time)..." -ForegroundColor Yellow
+      Write-Host "  [0/3] Node.js not found - downloading portable Node.js v22.15.0 (~30 MB, one-time)..." -ForegroundColor Yellow
       $ExpectedSha256 = "77bdff912b1c569b3e693fe126f619337c3e9d73dafbc4d0bf1d4f1f6a145761"
       $TempNode = Join-Path $RuntimeDir "node.exe.tmp"
-      if (Test-Path $TempNode) { Remove-Item -Force $TempNode }
+      if (Test-Path $TempNode) { Remove-Item -Force $TempNode -ErrorAction SilentlyContinue }
 
-      & curl.exe -fSL --connect-timeout 6 "https://nodejs.org/dist/v22.15.0/win-x64/node.exe" -o $TempNode 2>$null
+      # Try fast CDN mirror first (works even when Cloudflare IPs are ISP-blocked), fallback to nodejs.org
+      & curl.exe -# -fL --connect-timeout 10 --retry 2 "https://cdn.npmmirror.com/binaries/node/v22.15.0/win-x64/node.exe" -o $TempNode
       if ((-not (Test-Path $TempNode)) -or ((Get-Item $TempNode).Length -lt 10000000)) {
-        Write-Host "  Using fast mirror for portable Node.js..." -ForegroundColor DarkGray
-        & curl.exe -# -fSL --retry 2 "https://cdn.npmmirror.com/binaries/node/v22.15.0/win-x64/node.exe" -o $TempNode
+        & curl.exe -# -fL --connect-timeout 10 --retry 2 "https://nodejs.org/dist/v22.15.0/win-x64/node.exe" -o $TempNode
       }
 
-      if (-not (Test-Path $TempNode)) {
+      if ((-not (Test-Path $TempNode)) -or ((Get-Item $TempNode).Length -lt 10000000)) {
         throw "Failed to download portable Node.js runtime."
       }
 
@@ -104,22 +104,26 @@ export function handlePowerShellInstaller(url: URL): Response {
       Write-Host "  [0/3] Installing official Antigravity CLI (agy.exe) for local quota reading..." -ForegroundColor Yellow
       try {
         $Arch = if ($env:PROCESSOR_ARCHITEW6432 -eq "ARM64" -or $env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "windows_arm64" } else { "windows_amd64" }
-        $ManifestJson = & curl.exe -fsSL --retry 2 "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/$Arch.json" | Out-String
-        $Manifest = $ManifestJson | ConvertFrom-Json
-        $AgyDir = Join-Path $env:LOCALAPPDATA "agy\\bin"
-        New-Item -ItemType Directory -Force -Path $AgyDir | Out-Null
-        $AgyTmp = Join-Path $RuntimeDir "agy.exe.tmp"
-        & curl.exe -# -fSL --retry 2 $Manifest.url -o $AgyTmp
-        $AgySha = (Get-FileHash -Path $AgyTmp -Algorithm SHA512).Hash.ToLower()
-        if ($AgySha -eq $Manifest.sha512.ToLower()) {
-          $AgyDest = Join-Path $AgyDir "agy.exe"
-          Move-Item -Force $AgyTmp $AgyDest
-          Write-Host "  Official Antigravity CLI installed!" -ForegroundColor Green
-        } else {
-          Remove-Item -Force $AgyTmp -ErrorAction SilentlyContinue
+        $ManifestJson = (& curl.exe -fsSL --connect-timeout 10 --retry 2 "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/$Arch.json") | Out-String
+        if ($ManifestJson -and $ManifestJson.Trim()) {
+          $Manifest = $ManifestJson | ConvertFrom-Json
+          $AgyDir = Join-Path $env:LOCALAPPDATA "agy\\bin"
+          New-Item -ItemType Directory -Force -Path $AgyDir | Out-Null
+          $AgyTmp = Join-Path $RuntimeDir "agy.exe.tmp"
+          & curl.exe -# -fL --connect-timeout 10 --retry 2 $Manifest.url -o $AgyTmp
+          if (Test-Path $AgyTmp) {
+            $AgySha = (Get-FileHash -Path $AgyTmp -Algorithm SHA512).Hash.ToLower()
+            if ($AgySha -eq $Manifest.sha512.ToLower()) {
+              $AgyDest = Join-Path $AgyDir "agy.exe"
+              Move-Item -Force $AgyTmp $AgyDest
+              Write-Host "  Official Antigravity CLI installed!" -ForegroundColor Green
+            } else {
+              Remove-Item -Force $AgyTmp -ErrorAction SilentlyContinue
+            }
+          }
         }
       } catch {
-        Write-Host "  (Note: Could not auto-install agy.exe — you can install Antigravity CLI later if needed.)" -ForegroundColor DarkYellow
+        Write-Host "  (Note: Could not auto-install agy.exe - you can install Antigravity CLI later if needed.)" -ForegroundColor DarkYellow
       }
     }
 
@@ -154,7 +158,7 @@ const path = require("path");
     # If system Node isn't on PATH, place portable node.exe into plugin bin/ and bind mcp_config.json + hooks.json to it
     if ($UsingPortableNode -or (-not $NodeCmd)) {
       $PluginNode = Join-Path $PluginDir "bin\\node.exe"
-      try { Copy-Item -Force $NodeExe $PluginNode } catch {}
+      try { Copy-Item -Force $NodeExe $PluginNode -ErrorAction SilentlyContinue } catch {}
       if (Test-Path $PluginNode) {
         $McpCfg = @{
           mcpServers = @{
@@ -173,7 +177,7 @@ const path = require("path");
               @{
                 type = "command"
                 command = ".\\bin\\node.exe ./bin/stop-hook.mjs"
-                timeout = 15
+                timeout = 20
               }
             )
           }
@@ -242,7 +246,7 @@ const fs = require("fs");
     try {
       & $NodeExe (Join-Path $PluginDir "bin\\collector.mjs") --push
     } catch {
-      Write-Host "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
+      Write-Host "  (Initial sync skipped - will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
     }
 
     Write-Host ""
@@ -376,7 +380,7 @@ const fs = require("fs");
 '
 
 printf "  [3/3] Syncing your live Antigravity quota & credits...\\n"
-NODE_USE_ENV_PROXY=1 node "$PLUGIN_DIR/bin/collector.mjs" --push || printf "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)\\n"
+NODE_USE_ENV_PROXY=1 node "$PLUGIN_DIR/bin/collector.mjs" --push || printf "  (Initial sync skipped - will sync automatically on your next Antigravity turn.)\\n"
 
 printf "\\n  [OK] Installed! Open Antigravity -> Side Pane (+) -> Quota Radar anytime.\\n\\n"
 `;
