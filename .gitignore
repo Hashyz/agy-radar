@@ -3,6 +3,7 @@ worker/node_modules/
 worker/.wrangler/
 worker/wrangler.deploy.toml
 gateway/.vercel/
+gateway/.env*
 gateway/node_modules/
 .vercel/
 .DS_Store
