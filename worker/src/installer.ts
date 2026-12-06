@@ -24,110 +24,129 @@ export function handlePowerShellInstaller(url: URL): Response {
   const presetName = (url.searchParams.get('name') || '').trim().replace(/["`$]/g, '');
 
   const ps1 = `# Antigravity Quota Radar (agy-radar) — 1-Line Windows Installer
-$ErrorActionPreference = "Stop"
-$ServerUrl = "${origin}"
-$InviteCode = "${invite}"
-$PresetName = "${presetName}"
-
-Write-Host ""
-Write-Host "  ✦ Antigravity Quota Radar (agy-radar) Installer" -ForegroundColor Magenta
-Write-Host "  Server: $ServerUrl" -ForegroundColor DarkGray
-
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Write-Host "  [!] Node.js is required. Please install Node.js 18+ from https://nodejs.org and re-run." -ForegroundColor Red
-  exit 1
-}
-
-$PluginDir = Join-Path $HOME ".gemini\\config\\plugins\\agy-radar"
-$ConfigDir = Join-Path $HOME ".gemini\\config"
-$ConfigPath = Join-Path $ConfigDir "agy-radar-config.json"
-
-New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
-New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
-
-Write-Host "  [1/3] Downloading plugin bundle..." -ForegroundColor Cyan
-$Bundle = Invoke-RestMethod -Method Get -Uri "$ServerUrl/plugin-bundle.json"
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-
-foreach ($Prop in $Bundle.files.PSObject.Properties) {
-  $RelPath = $Prop.Name -replace "/", [System.IO.Path]::DirectorySeparatorChar
-  $DestPath = Join-Path $PluginDir $RelPath
-  $ParentDir = Split-Path -Parent $DestPath
-  if (-not (Test-Path $ParentDir)) {
-    New-Item -ItemType Directory -Force -Path $ParentDir | Out-Null
-  }
-  [System.IO.File]::WriteAllText($DestPath, [string]$Prop.Value, $Utf8NoBom)
-}
-
-# Write default server fallback into plugin root
-$DefaultServerJson = @{ serverUrl = $ServerUrl; defaultInviteCode = $InviteCode } | ConvertTo-Json
-[System.IO.File]::WriteAllText((Join-Path $PluginDir "default-server.json"), $DefaultServerJson, $Utf8NoBom)
-
-$ExistingConfig = $null
-if (Test-Path $ConfigPath) {
-  try { $ExistingConfig = Get-Content $ConfigPath -Raw | ConvertFrom-Json } catch {}
-}
-
-$AlreadyJoinedSame = $ExistingConfig -and ($ExistingConfig.serverUrl -eq $ServerUrl) -and $ExistingConfig.memberToken -and ((-not $InviteCode) -or ($ExistingConfig.inviteCode -eq $InviteCode))
-
-if ($AlreadyJoinedSame) {
-  Write-Host "  [2/3] Keeping existing member profile ($($ExistingConfig.displayName)) in room $($ExistingConfig.inviteCode)." -ForegroundColor Green
-} elseif ($InviteCode) {
-  $DefaultNick = if ($PresetName) { $PresetName } elseif ($env:USERNAME) { $env:USERNAME } else { "Friend" }
-  $DisplayName = $DefaultNick
-  if ([Environment]::UserInteractive -and (-not $PresetName)) {
-    try {
-      $InputName = Read-Host "  Enter your display name for the dashboard [$DefaultNick]"
-      if ($InputName -and $InputName.Trim()) { $DisplayName = $InputName.Trim() }
-    } catch {}
-  }
-  Write-Host "  [2/3] Joining room $InviteCode as '$DisplayName'..." -ForegroundColor Cyan
-  $JoinBody = @{ inviteCode = $InviteCode; displayName = $DisplayName } | ConvertTo-Json
-  $JoinResp = Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/rooms/join" -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($JoinBody))
-  if (-not $JoinResp.ok) {
-    throw "Failed to join room: $($JoinResp.error)"
-  }
-  $NewCfg = @{
-    serverUrl = $ServerUrl
-    roomId = $JoinResp.room.id
-    roomName = $JoinResp.room.name
-    inviteCode = $JoinResp.room.inviteCode
-    viewToken = $JoinResp.room.viewToken
-    dashboardUrl = $JoinResp.room.dashboardUrl
-    memberId = $JoinResp.member.id
-    displayName = $JoinResp.member.displayName
-    avatarColor = $JoinResp.member.avatarColor
-    memberToken = $JoinResp.member.memberToken
-  } | ConvertTo-Json -Depth 5
-  [System.IO.File]::WriteAllText($ConfigPath, $NewCfg, $Utf8NoBom)
-  Write-Host "  Joined room '$($JoinResp.room.name)'!" -ForegroundColor Green
-} else {
-  if (-not $ExistingConfig) {
-    $InitCfg = @{ serverUrl = $ServerUrl } | ConvertTo-Json
-    [System.IO.File]::WriteAllText($ConfigPath, $InitCfg, $Utf8NoBom)
-  }
-  Write-Host "  [2/3] Plugin configured with server $ServerUrl (create or join a room in Antigravity Quota Radar panel)." -ForegroundColor Yellow
-}
-
-Write-Host "  [3/3] Syncing your live Antigravity quota & credits..." -ForegroundColor Cyan
-try {
-  $env:NODE_USE_ENV_PROXY = "1"
-  & node (Join-Path $PluginDir "bin\\collector.mjs") --push
-} catch {
-  Write-Host "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
-}
-
-Write-Host ""
-Write-Host "  ✅ Installed! Open Antigravity -> Side Pane (+) -> 'Quota Radar' anytime." -ForegroundColor Green
-if (Test-Path $ConfigPath) {
+& {
   try {
-    $FinalCfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
-    if ($FinalCfg.dashboardUrl) {
-      Write-Host "  🌐 Web Dashboard: $($FinalCfg.dashboardUrl)" -ForegroundColor Cyan
+    $ErrorActionPreference = "Stop"
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    $ServerUrl = "${origin}"
+    $InviteCode = "${invite}"
+    $PresetName = "${presetName}"
+
+    Write-Host ""
+    Write-Host "  ✦ Antigravity Quota Radar (agy-radar) Installer" -ForegroundColor Magenta
+    Write-Host "  Server: $ServerUrl" -ForegroundColor DarkGray
+
+    $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+    $NodeExe = if ($NodeCmd) { $NodeCmd.Source } elseif (Test-Path "C:\\Program Files\\nodejs\\node.exe") { "C:\\Program Files\\nodejs\\node.exe" } elseif (Test-Path "$env:LOCALAPPDATA\\Programs\\nodejs\\node.exe") { "$env:LOCALAPPDATA\\Programs\\nodejs\\node.exe" } else { $null }
+
+    if (-not $NodeExe) {
+      Write-Host "  [!] Node.js is required. Please install Node.js 18+ from https://nodejs.org and re-run." -ForegroundColor Red
+      return
     }
-  } catch {}
+
+    $PluginDir = Join-Path $HOME ".gemini\\config\\plugins\\agy-radar"
+    $ConfigDir = Join-Path $HOME ".gemini\\config"
+    $ConfigPath = Join-Path $ConfigDir "agy-radar-config.json"
+
+    New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
+
+    Write-Host "  [1/3] Downloading plugin bundle..." -ForegroundColor Cyan
+    $Bundle = Invoke-RestMethod -Method Get -Uri "$ServerUrl/plugin-bundle.json" -TimeoutSec 25
+    $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+    foreach ($Prop in $Bundle.files.PSObject.Properties) {
+      $RelPath = $Prop.Name -replace "/", [System.IO.Path]::DirectorySeparatorChar
+      $DestPath = Join-Path $PluginDir $RelPath
+      $ParentDir = Split-Path -Parent $DestPath
+      if (-not (Test-Path $ParentDir)) {
+        New-Item -ItemType Directory -Force -Path $ParentDir | Out-Null
+      }
+      try {
+        [System.IO.File]::WriteAllText($DestPath, [string]$Prop.Value, $Utf8NoBom)
+      } catch {
+        # Ignore file-lock if mcp-server.mjs is already open in a running Antigravity session
+      }
+    }
+
+    # Write default server fallback into plugin root
+    $DefaultServerJson = @{ serverUrl = $ServerUrl; defaultInviteCode = $InviteCode } | ConvertTo-Json
+    [System.IO.File]::WriteAllText((Join-Path $PluginDir "default-server.json"), $DefaultServerJson, $Utf8NoBom)
+
+    $ExistingConfig = $null
+    if (Test-Path $ConfigPath) {
+      try { $ExistingConfig = Get-Content $ConfigPath -Raw | ConvertFrom-Json } catch {}
+    }
+
+    $AlreadyJoinedSame = $ExistingConfig -and ($ExistingConfig.serverUrl -eq $ServerUrl) -and $ExistingConfig.memberToken -and ((-not $InviteCode) -or ($ExistingConfig.inviteCode -eq $InviteCode))
+
+    if ($AlreadyJoinedSame) {
+      Write-Host "  [2/3] Keeping existing member profile ($($ExistingConfig.displayName)) in room $($ExistingConfig.inviteCode)." -ForegroundColor Green
+    } elseif ($InviteCode) {
+      $DefaultNick = if ($PresetName) { $PresetName } elseif ($env:USERNAME) { $env:USERNAME } else { "Friend" }
+      $DisplayName = $DefaultNick
+      if ([Environment]::UserInteractive -and (-not $PresetName)) {
+        try {
+          $InputName = Read-Host "  Enter your display name for the dashboard [$DefaultNick]"
+          if ($InputName -and $InputName.Trim()) { $DisplayName = $InputName.Trim() }
+        } catch {}
+      }
+      Write-Host "  [2/3] Joining room $InviteCode as '$DisplayName'..." -ForegroundColor Cyan
+      $JoinBody = @{ inviteCode = $InviteCode; displayName = $DisplayName } | ConvertTo-Json
+      $JoinResp = Invoke-RestMethod -Method Post -Uri "$ServerUrl/api/rooms/join" -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($JoinBody)) -TimeoutSec 20
+      if (-not $JoinResp.ok) {
+        throw "Failed to join room: $($JoinResp.error)"
+      }
+      $NewCfg = @{
+        serverUrl = $ServerUrl
+        roomId = $JoinResp.room.id
+        roomName = $JoinResp.room.name
+        inviteCode = $JoinResp.room.inviteCode
+        viewToken = $JoinResp.room.viewToken
+        dashboardUrl = $JoinResp.room.dashboardUrl
+        memberId = $JoinResp.member.id
+        displayName = $JoinResp.member.displayName
+        avatarColor = $JoinResp.member.avatarColor
+        memberToken = $JoinResp.member.memberToken
+      } | ConvertTo-Json -Depth 5
+      [System.IO.File]::WriteAllText($ConfigPath, $NewCfg, $Utf8NoBom)
+      Write-Host "  Joined room '$($JoinResp.room.name)'!" -ForegroundColor Green
+    } else {
+      if (-not $ExistingConfig) {
+        $InitCfg = @{ serverUrl = $ServerUrl } | ConvertTo-Json
+        [System.IO.File]::WriteAllText($ConfigPath, $InitCfg, $Utf8NoBom)
+      }
+      Write-Host "  [2/3] Plugin configured with server $ServerUrl (create or join a room in Antigravity Quota Radar panel)." -ForegroundColor Yellow
+    }
+
+    Write-Host "  [3/3] Syncing your live Antigravity quota & credits..." -ForegroundColor Cyan
+    try {
+      $env:NODE_USE_ENV_PROXY = "1"
+      & $NodeExe (Join-Path $PluginDir "bin\\collector.mjs") --push
+    } catch {
+      Write-Host "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
+    }
+
+    Write-Host ""
+    Write-Host "  ✅ Installed! Open Antigravity -> Side Pane (+) -> 'Quota Radar' anytime." -ForegroundColor Green
+    if (Test-Path $ConfigPath) {
+      try {
+        $FinalCfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+        if ($FinalCfg.dashboardUrl) {
+          Write-Host "  🌐 Web Dashboard: $($FinalCfg.dashboardUrl)" -ForegroundColor Cyan
+        }
+      } catch {}
+    }
+  } catch {
+    Write-Host ""
+    Write-Host "  [!] Installer Error: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "  Tip: If your ISP blocks *.workers.dev directly, run inside Antigravity's terminal (Ctrl+\`) or with your VPN/Proxy active." -ForegroundColor Yellow
+  }
+  if ([Environment]::UserInteractive) {
+    Write-Host ""
+    try { Read-Host "  Press Enter to finish" | Out-Null } catch {}
+  }
 }
-Write-Host ""
 `;
 
   return new Response(ps1, {

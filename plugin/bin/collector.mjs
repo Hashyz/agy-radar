@@ -109,13 +109,28 @@ export function formatModelName(raw) {
 export async function collectLocalUsage() {
   const agyBin = findAgyBinary();
 
-  const [usageRes, creditsRes] = await Promise.allSettled([
-    execFileAsync(agyBin, ['usage', '--json'], { timeout: 12000, windowsHide: true }),
-    execFileAsync(agyBin, ['-p', '/credits', '--output-format', 'json'], {
-      timeout: 12000,
+  // Run sequentially to avoid concurrent agy.exe lock contention on ~/.gemini/antigravity-cli state
+  let usageRes;
+  try {
+    const val = await execFileAsync(agyBin, ['usage', '--json'], {
+      timeout: 25000,
       windowsHide: true,
-    }),
-  ]);
+    });
+    usageRes = { status: 'fulfilled', value: val };
+  } catch (reason) {
+    usageRes = { status: 'rejected', reason };
+  }
+
+  let creditsRes;
+  try {
+    const val = await execFileAsync(agyBin, ['-p', '/credits', '--output-format', 'json'], {
+      timeout: 20000,
+      windowsHide: true,
+    });
+    creditsRes = { status: 'fulfilled', value: val };
+  } catch (reason) {
+    creditsRes = { status: 'rejected', reason };
+  }
 
   let groups = [];
   let usageError = '';

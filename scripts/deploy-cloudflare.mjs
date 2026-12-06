@@ -21,8 +21,16 @@ function runWrangler(args, opts = {}) {
 }
 
 async function main() {
-  if (!process.env.NODE_USE_ENV_PROXY) {
-    process.env.NODE_USE_ENV_PROXY = '1';
+  // Re-exec once with NODE_USE_ENV_PROXY=1 in environment so Node 22.15+/24+ fetch uses system proxy without breaking Node 20
+  if (
+    process.env.NODE_USE_ENV_PROXY !== '1' &&
+    (process.env.HTTPS_PROXY || process.env.HTTP_PROXY || process.env.https_proxy || process.env.http_proxy)
+  ) {
+    const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
+      env: { ...process.env, NODE_USE_ENV_PROXY: '1' },
+      stdio: 'inherit',
+    });
+    process.exit(r.status ?? 0);
   }
   console.log('\n✦ Antigravity Quota Radar (agy-radar) — 1-Command Cloudflare Deployer\n');
 
