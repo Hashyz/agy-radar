@@ -1,0 +1,18 @@
+{
+  "name": "agy-radar",
+  "displayName": "Antigravity Quota Radar",
+  "version": "1.0.0",
+  "description": "Shared Antigravity model quota and AI credit radar for you and your friends, with live side-panel usage rings, 7-day burn charts, and zero-token auto-sync.",
+  "author": {
+    "name": "Hashyz",
+    "url": "https://github.com/Hashyz"
+  },
+  "homepage": "https://github.com/Hashyz/agy-radar",
+  "repository": "https://github.com/Hashyz/agy-radar",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open our Antigravity Quota Radar in the side panel",
+    "Check how much Gemini and Claude quota my friends have left",
+    "Sync my current Antigravity usage and credits now"
+  ]
+}

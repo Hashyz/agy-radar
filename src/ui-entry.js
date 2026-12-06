@@ -1,0 +1,462 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from '@modelcontextprotocol/ext-apps';
+
+const app = new App({ name: 'Antigravity Quota Radar', version: '1.0.0' }, {});
+
+let currentState = null;
+let lastStateMs = 0;
+let setupTab = 'join'; // 'join' | 'create'
+let showInviteBox = false;
+let busy = false;
+let canOpenLinks = false;
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => {
+    el.style.display = 'none';
+  }, 2600);
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function ringColor(frac) {
+  if (frac < 0.15) return 'var(--red)';
+  if (frac < 0.4) return 'var(--amber)';
+  return 'var(--green)';
+}
+
+function renderRing(frac) {
+  const r = 7.5;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(1, frac));
+  const offset = c * (1 - clamped);
+  return `<svg class="ring-svg" viewBox="0 0 20 20">
+    <circle class="ring-bg" cx="10" cy="10" r="${r}"></circle>
+    <circle class="ring-fg" cx="10" cy="10" r="${r}" stroke="${ringColor(clamped)}"
+      stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
+  </svg>`;
+}
+
+function shortBucket(name, win) {
+  if (win === '5h' || /five hour|5h/i.test(name)) return '5h limit';
+  if (win === 'weekly' || /weekly/i.test(name)) return 'Weekly limit';
+  return name;
+}
+
+function formatCountdown(sec) {
+  if (!sec || sec <= 0) return '';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `Resets in ${d}d ${h}h`;
+  if (h > 0) return `Resets in ${h}h ${m}m`;
+  if (m > 0) return `Resets in ${m}m`;
+  return `Resets in ${sec}s`;
+}
+
+function formatAgo(ts) {
+  if (!ts) return 'Waiting for sync';
+  const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diff < 15) return 'Just now';
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return String(name || '?').slice(0, 2).toUpperCase();
+}
+
+function renderSparkline(history, color) {
+  const pts = (history || []).filter((p) => p.g5 !== null && p.g5 !== undefined);
+  if (pts.length < 2) return '';
+  const minT = pts[0].t;
+  const maxT = Math.max(pts[pts.length - 1].t, minT + 1);
+  const W = 90, H = 22;
+  const coords = pts.map((p) => {
+    const x = ((p.t - minT) / (maxT - minT)) * W;
+    const y = (1 - Math.max(0, Math.min(100, p.g5)) / 100) * (H - 4) + 2;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <polyline fill="none" stroke="${escapeHtml(color)}" stroke-width="1.8" points="${coords.join(' ')}" />
+  </svg>`;
+}
+
+function renderLocalPreviewCard(localPreview) {
+  if (!localPreview || !Array.isArray(localPreview.groups) || localPreview.groups.length === 0) {
+    return '';
+  }
+  const now = Date.now();
+  const groupsHtml = localPreview.groups
+    .map((g) => {
+      const rows = (g.buckets || [])
+        .map((b) => {
+          const frac = b.remaining_fraction ?? 1;
+          const pct = Math.round(frac * 100);
+          const resetMs = Date.parse(b.reset_time || '');
+          const remSec = !Number.isNaN(resetMs) && resetMs > 86400000 ? Math.max(0, Math.floor((resetMs - now) / 1000)) : 0;
+          return `<div class="b-row">
+            <div>
+              <div class="b-name">${escapeHtml(shortBucket(b.name, b.window))}</div>
+              <div class="b-sub">${escapeHtml(remSec > 0 ? formatCountdown(remSec) : 'Full quota ready')}</div>
+            </div>
+            <div class="b-right">
+              <span class="b-pct">${pct}% left</span>
+              ${renderRing(frac)}
+            </div>
+          </div>`;
+        })
+        .join('');
+      return `<div class="g-title">${escapeHtml(g.name)}</div>${rows}`;
+    })
+    .join('');
+
+  return `<div class="card">
+    <div class="card-head">
+      <div class="u-row">
+        <div class="avatar" style="background:#8b5cf6;">ME</div>
+        <div>
+          <div class="u-name">My Local Quota</div>
+          <div class="u-meta">Live from local Antigravity CLI</div>
+        </div>
+      </div>
+      <div class="pills">
+        <span class="pill">⚡ ${localPreview.remainingCredits ?? 0} Credits</span>
+      </div>
+    </div>
+    ${groupsHtml}
+  </div>`;
+}
+
+function render() {
+  const root = document.getElementById('root');
+  if (!root || !currentState) return;
+
+  if (!currentState.configured) {
+    const srvDefault = currentState.serverUrl || '';
+    const invDefault = currentState.defaultInviteCode || '';
+    root.innerHTML = `
+      <div class="head">
+        <div class="title-wrap">
+          <div class="badge-icon">✦</div>
+          <div>
+            <div class="room-title">Antigravity Quota Radar</div>
+            <div class="room-sub">Connect to share live usage with friends</div>
+          </div>
+        </div>
+      </div>
+      ${currentState.actionError ? `<div class="err-banner">${escapeHtml(currentState.actionError)}</div>` : ''}
+      <div class="card">
+        <div class="tabs">
+          <button class="tab ${setupTab === 'join' ? 'active' : ''}" data-action="tab-join">Join Friend Room</button>
+          <button class="tab ${setupTab === 'create' ? 'active' : ''}" data-action="tab-create">Create New Room</button>
+        </div>
+        <div class="field">
+          <label>Watching Server URL</label>
+          <input id="fServerUrl" placeholder="https://agy-radar.<you>.workers.dev" value="${escapeHtml(srvDefault)}" />
+        </div>
+        ${
+          setupTab === 'join'
+            ? `<div class="field">
+                <label>Room Invite Code</label>
+                <input id="fInviteCode" placeholder="AGY-XXXXXX" value="${escapeHtml(invDefault)}" />
+              </div>`
+            : `<div class="field">
+                <label>Room Name</label>
+                <input id="fRoomName" value="Antigravity Squad" />
+              </div>`
+        }
+        <div class="field">
+          <label>Your Display Name</label>
+          <input id="fDisplayName" placeholder="e.g. Mt Hyz" />
+        </div>
+        <button class="btn btn-primary" style="width:100%; justify-content:center; padding:8px;"
+          ${busy ? 'disabled' : ''} data-action="${setupTab === 'join' ? 'submit-join' : 'submit-create'}">
+          ${busy ? 'Connecting...' : setupTab === 'join' ? 'Join Room & Sync Usage →' : 'Create Room & Sync Usage →'}
+        </button>
+      </div>
+      ${renderLocalPreviewCard(currentState.localPreview)}
+    `;
+    bindEvents();
+    return;
+  }
+
+  const room = currentState.roomData?.room || currentState.profile || {};
+  const members = currentState.roomData?.members || [];
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - lastStateMs) / 1000));
+  const serverOrigin = (currentState.serverUrl || '').replace(/\/+$/, '');
+  const inviteCode = room.inviteCode || '';
+  const ps1Cmd = `irm "${serverOrigin}/install.ps1?invite=${inviteCode}" | iex`;
+  const shCmd = `curl -fsSL "${serverOrigin}/install.sh?invite=${inviteCode}" | sh`;
+
+  const inviteDrawer = showInviteBox
+    ? `<div class="card">
+        <div style="font-weight:700; margin-bottom:6px;">Invite Friends (${escapeHtml(inviteCode)})</div>
+        <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">
+          Click any box below to copy. Running the command installs this plugin and joins your room automatically:
+        </div>
+        <div style="font-size:11px; font-weight:600; color:var(--text-muted);">Windows PowerShell</div>
+        <div class="code-snippet" data-copy="${escapeHtml(ps1Cmd)}">${escapeHtml(ps1Cmd)}</div>
+        <div style="font-size:11px; font-weight:600; color:var(--text-muted); margin-top:8px;">macOS / Linux</div>
+        <div class="code-snippet" data-copy="${escapeHtml(shCmd)}">${escapeHtml(shCmd)}</div>
+        ${
+          room.dashboardUrl
+            ? `<div style="font-size:11px; font-weight:600; color:var(--text-muted); margin-top:8px;">Web Dashboard Link</div>
+               <div class="code-snippet" data-copy="${escapeHtml(room.dashboardUrl)}">${escapeHtml(room.dashboardUrl)}</div>`
+            : ''
+        }
+      </div>`
+    : '';
+
+  const cardsHtml = members
+    .map((m) => {
+      const groups = (m.groups || [])
+        .map((g) => {
+          const rows = (g.buckets || [])
+            .map((b) => {
+              const origSec = b.resets_in_seconds || 0;
+              const remSec = Math.max(0, origSec - elapsedSec);
+              const autoReset = b.was_auto_reset || (origSec > 0 && remSec === 0);
+              const frac = !m.hasSynced ? 1 : autoReset ? 1 : b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+              const pct = Math.round(frac * 100);
+              const sub = !m.hasSynced
+                ? 'Awaiting first sync'
+                : autoReset
+                ? '⚡ Reset to 100%'
+                : remSec > 0
+                ? formatCountdown(remSec)
+                : 'Full quota ready';
+              return `<div class="b-row">
+                <div>
+                  <div class="b-name">${escapeHtml(shortBucket(b.name, b.window))}</div>
+                  <div class="b-sub">${escapeHtml(sub)}</div>
+                </div>
+                <div class="b-right">
+                  <span class="b-pct">${m.hasSynced ? `${pct}% left` : '—'}</span>
+                  ${renderRing(frac)}
+                </div>
+              </div>`;
+            })
+            .join('');
+          return `<div class="g-title">${escapeHtml(g.name)}</div>${rows}`;
+        })
+        .join('');
+
+      return `<div class="card">
+        <div class="card-head">
+          <div class="u-row">
+            <div class="avatar" style="background:${escapeHtml(m.avatarColor || '#8b5cf6')}">${escapeHtml(initials(m.displayName))}</div>
+            <div style="min-width:0;">
+              <div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<span class="dot ${m.isOnline ? 'online' : ''}"></span></div>
+              <div class="u-meta">${escapeHtml(formatAgo(m.lastSyncedAt))}</div>
+            </div>
+          </div>
+          <div class="pills">
+            <span class="pill">⚡ ${m.remainingCredits ?? 0} Credits</span>
+            ${m.lastModel ? `<span class="pill">✦ ${escapeHtml(m.lastModel)}</span>` : ''}
+          </div>
+        </div>
+        ${groups}
+        <div class="foot">
+          <span>🔥 ${escapeHtml(m.burnRate?.paceNote || 'Steady')}</span>
+          ${renderSparkline(m.history, m.avatarColor || '#8b5cf6')}
+        </div>
+      </div>`;
+    })
+    .join('');
+
+  root.innerHTML = `
+    <div class="head">
+      <div class="title-wrap">
+        <div class="badge-icon">✦</div>
+        <div style="min-width:0;">
+          <div class="room-title">${escapeHtml(room.name || 'Quota Radar')}</div>
+          <div class="room-sub">Code: <b>${escapeHtml(inviteCode)}</b> · ${members.length} member${members.length === 1 ? '' : 's'}</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" ${busy ? 'disabled' : ''} data-action="sync">${busy ? 'Syncing...' : '↻ Sync'}</button>
+        <button class="btn" data-action="toggle-invite">+ Invite</button>
+        ${canOpenLinks && room.dashboardUrl ? `<button class="btn" data-action="open-web">🌐 Web</button>` : ''}
+        <button class="btn" data-action="disconnect" title="Switch Room">⇄</button>
+      </div>
+    </div>
+    ${currentState.roomError ? `<div class="err-banner">${escapeHtml(currentState.roomError)}</div>` : ''}
+    ${currentState.actionError ? `<div class="err-banner">${escapeHtml(currentState.actionError)}</div>` : ''}
+    ${inviteDrawer}
+    ${cardsHtml || renderLocalPreviewCard(currentState.localPreview)}
+  `;
+  bindEvents();
+}
+
+function bindEvents() {
+  document.querySelectorAll('[data-copy]').forEach((el) => {
+    el.onclick = () => {
+      const text = el.getAttribute('data-copy') || '';
+      navigator.clipboard?.writeText(text).then(() => showToast('Copied!'));
+    };
+  });
+
+  document.querySelectorAll('[data-action]').forEach((btn) => {
+    btn.onclick = async () => {
+      const act = btn.getAttribute('data-action');
+      if (act === 'tab-join') {
+        setupTab = 'join';
+        render();
+      } else if (act === 'tab-create') {
+        setupTab = 'create';
+        render();
+      } else if (act === 'toggle-invite') {
+        showInviteBox = !showInviteBox;
+        render();
+      } else if (act === 'open-web') {
+        const url = currentState?.roomData?.room?.dashboardUrl || currentState?.profile?.dashboardUrl;
+        if (url) app.openLink({ url }).catch(() => {});
+      } else if (act === 'sync') {
+        busy = true;
+        render();
+        try {
+          const res = await app.callServerTool({ name: 'sync_my_usage', arguments: {} });
+          if (res?.structuredContent) {
+            currentState = res.structuredContent;
+            lastStateMs = Date.now();
+            showToast('Synced latest usage!');
+          }
+        } catch (e) {
+          showToast('Sync failed');
+        }
+        busy = false;
+        render();
+      } else if (act === 'disconnect') {
+        busy = true;
+        render();
+        try {
+          const res = await app.callServerTool({ name: 'app_disconnect_room', arguments: {} });
+          if (res?.structuredContent) {
+            currentState = res.structuredContent;
+            lastStateMs = Date.now();
+          }
+        } catch {}
+        busy = false;
+        render();
+      } else if (act === 'submit-join') {
+        const serverUrl = document.getElementById('fServerUrl')?.value?.trim() || '';
+        const inviteCode = document.getElementById('fInviteCode')?.value?.trim() || '';
+        const displayName = document.getElementById('fDisplayName')?.value?.trim() || '';
+        busy = true;
+        render();
+        try {
+          const res = await app.callServerTool({
+            name: 'app_join_room',
+            arguments: { serverUrl, inviteCode, displayName },
+          });
+          if (res?.structuredContent) {
+            currentState = { ...currentState, ...res.structuredContent };
+            lastStateMs = Date.now();
+          }
+        } catch (e) {
+          currentState.actionError = e?.message || 'Join failed';
+        }
+        busy = false;
+        render();
+      } else if (act === 'submit-create') {
+        const serverUrl = document.getElementById('fServerUrl')?.value?.trim() || '';
+        const roomName = document.getElementById('fRoomName')?.value?.trim() || 'Antigravity Squad';
+        const displayName = document.getElementById('fDisplayName')?.value?.trim() || 'Captain';
+        busy = true;
+        render();
+        try {
+          const res = await app.callServerTool({
+            name: 'app_create_room',
+            arguments: { serverUrl, roomName, displayName },
+          });
+          if (res?.structuredContent) {
+            currentState = { ...currentState, ...res.structuredContent };
+            lastStateMs = Date.now();
+            showInviteBox = true;
+          }
+        } catch (e) {
+          currentState.actionError = e?.message || 'Create failed';
+        }
+        busy = false;
+        render();
+      }
+    };
+  });
+}
+
+function applyThemeContext(ctx) {
+  if (!ctx) return;
+  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+}
+
+// Register all handlers BEFORE connect() per mcp-app-development guidelines
+app.ontoolinput = () => {};
+app.ontoolresult = (result) => {
+  if (result?.structuredContent) {
+    currentState = result.structuredContent;
+    lastStateMs = Date.now();
+    render();
+  }
+};
+app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
+
+(async () => {
+  await app.connect();
+  applyThemeContext(app.getHostContext());
+  const caps = app.getHostCapabilities();
+  canOpenLinks = Boolean(caps?.openLinks);
+
+  // Fallback load if entrypoint didn't push structuredContent yet
+  setTimeout(async () => {
+    if (!currentState) {
+      try {
+        const res = await app.callServerTool({ name: 'app_get_state', arguments: {} });
+        if (res?.structuredContent) {
+          currentState = res.structuredContent;
+          lastStateMs = Date.now();
+          render();
+        }
+      } catch {}
+    }
+  }, 500);
+
+  // Poll room state every 30s while open
+  setInterval(async () => {
+    if (!busy && currentState?.configured) {
+      try {
+        const res = await app.callServerTool({ name: 'app_get_state', arguments: {} });
+        if (res?.structuredContent) {
+          currentState = res.structuredContent;
+          lastStateMs = Date.now();
+          render();
+        }
+      } catch {}
+    }
+  }, 30000);
+
+  // Live 1s countdown tick
+  setInterval(() => {
+    if (!busy && currentState?.configured) {
+      render();
+    }
+  }, 1000);
+})();

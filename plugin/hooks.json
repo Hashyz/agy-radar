@@ -1,0 +1,11 @@
+{
+  "agy-radar-sync": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./bin/stop-hook.mjs",
+        "timeout": 15
+      }
+    ]
+  }
+}

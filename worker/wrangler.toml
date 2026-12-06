@@ -1,0 +1,16 @@
+name = "agy-radar"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "agy-radar-db"

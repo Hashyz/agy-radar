@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="ringOuter" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B5CF6"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="ringInner" x1="28" y1="28" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22C55E"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer subtle track -->
+  <circle cx="64" cy="64" r="46" stroke="#334155" stroke-opacity="0.45" stroke-width="10"/>
+  <!-- Outer active quota arc -->
+  <circle cx="64" cy="64" r="46" stroke="url(#ringOuter)" stroke-width="10" stroke-linecap="round"
+          stroke-dasharray="230 290" transform="rotate(-90 64 64)"/>
+  <!-- Inner subtle track -->
+  <circle cx="64" cy="64" r="31" stroke="#334155" stroke-opacity="0.4" stroke-width="8"/>
+  <!-- Inner active quota arc -->
+  <circle cx="64" cy="64" r="31" stroke="url(#ringInner)" stroke-width="8" stroke-linecap="round"
+          stroke-dasharray="145 195" transform="rotate(-90 64 64)"/>
+  <!-- Center Antigravity 4-point star -->
+  <path d="M64 46C65.8 56.2 71.8 62.2 82 64C71.8 65.8 65.8 71.8 64 82C62.2 71.8 56.2 65.8 46 64C56.2 62.2 62.2 56.2 64 46Z"
+        fill="#F8FAFC"/>
+</svg>

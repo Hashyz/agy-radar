@@ -1,0 +1,42 @@
+import { runScheduledResetChecks } from './alerts';
+import { handleApiRequest } from './api';
+import { handleDashboardHtml } from './dashboard';
+import {
+  handleBashInstaller,
+  handleBundleJson,
+  handlePowerShellInstaller,
+} from './installer';
+import { Env } from './types';
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (path.startsWith('/api/')) {
+      return handleApiRequest(request, env, url);
+    }
+
+    if (path === '/plugin-bundle.json') {
+      return handleBundleJson();
+    }
+
+    if (path === '/install.ps1') {
+      return handlePowerShellInstaller(url);
+    }
+
+    if (path === '/install.sh') {
+      return handleBashInstaller(url);
+    }
+
+    if (path === '/' || path === '/index.html') {
+      return handleDashboardHtml();
+    }
+
+    return new Response('Not Found', { status: 404 });
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduledResetChecks(env));
+  },
+};

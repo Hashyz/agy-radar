@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install root dependencies
+        run: npm install
+      - name: Install worker dependencies
+        working-directory: worker
+        run: npm install
+      - name: Build plugin & sync Worker bundle
+        run: npm run build:plugin
+      - name: Typecheck Cloudflare Worker
+        working-directory: worker
+        run: npx tsc --noEmit
+      - name: Dry-run Wrangler Worker bundle
+        working-directory: worker
+        run: npx wrangler deploy --dry-run --outdir .wrangler/dry-run
