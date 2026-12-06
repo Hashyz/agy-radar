@@ -23,32 +23,105 @@ export function handlePowerShellInstaller(url: URL): Response {
   const invite = (url.searchParams.get('invite') || '').trim().replace(/[^A-Za-z0-9_-]/g, '');
   const presetName = (url.searchParams.get('name') || '').trim().replace(/["`$]/g, '');
 
-  const ps1 = `# Antigravity Quota Radar (agy-radar) — 1-Line Windows Installer
+  const ps1 = `# Antigravity Quota Radar (agy-radar) — Zero-Dependency Windows Installer
 & {
   try {
     $ErrorActionPreference = "Stop"
+    try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 } catch {}
     $ServerUrl = "${origin}"
     $InviteCode = "${invite}"
     $PresetName = "${presetName}"
+    $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
     Write-Host ""
-    Write-Host "  ✦ Antigravity Quota Radar (agy-radar) Installer" -ForegroundColor Magenta
+    Write-Host "  [*] Antigravity Quota Radar (agy-radar) Installer" -ForegroundColor Magenta
     Write-Host "  Server: $ServerUrl" -ForegroundColor DarkGray
-
-    $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
-    $NodeExe = if ($NodeCmd) { $NodeCmd.Source } elseif (Test-Path "C:\\Program Files\\nodejs\\node.exe") { "C:\\Program Files\\nodejs\\node.exe" } elseif (Test-Path "$env:LOCALAPPDATA\\Programs\\nodejs\\node.exe") { "$env:LOCALAPPDATA\\Programs\\nodejs\\node.exe" } else { $null }
-
-    if (-not $NodeExe) {
-      Write-Host "  [!] Node.js is required. Please install Node.js 18+ from https://nodejs.org and re-run." -ForegroundColor Red
-      return
-    }
 
     $PluginDir = Join-Path $HOME ".gemini\\config\\plugins\\agy-radar"
     $ConfigDir = Join-Path $HOME ".gemini\\config"
+    $RuntimeDir = Join-Path $HOME ".gemini\\runtime"
     $ConfigPath = Join-Path $ConfigDir "agy-radar-config.json"
 
     New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
     New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
+    New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
+
+    # 0A. Locate Node.js or auto-bootstrap official portable node.exe (v22.15.0, SHA-256 verified, no admin required)
+    $UsingPortableNode = $false
+    $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
+    $CachedNode = Join-Path $RuntimeDir "node.exe"
+    $NodeExe = if ($NodeCmd) {
+      $NodeCmd.Source
+    } elseif (Test-Path "C:\\Program Files\\nodejs\\node.exe") {
+      "C:\\Program Files\\nodejs\\node.exe"
+    } elseif (Test-Path "$env:LOCALAPPDATA\\Programs\\nodejs\\node.exe") {
+      "$env:LOCALAPPDATA\\Programs\\nodejs\\node.exe"
+    } elseif (Test-Path $CachedNode) {
+      $UsingPortableNode = $true
+      $CachedNode
+    } else {
+      $null
+    }
+
+    if (-not $NodeExe) {
+      Write-Host "  [0/3] Node.js not found — downloading portable Node.js v22.15.0 (~30 MB, one-time)..." -ForegroundColor Yellow
+      $ExpectedSha256 = "77bdff912b1c569b3e693fe126f619337c3e9d73dafbc4d0bf1d4f1f6a145761"
+      $TempNode = Join-Path $RuntimeDir "node.exe.tmp"
+      if (Test-Path $TempNode) { Remove-Item -Force $TempNode }
+
+      & curl.exe -fSL --connect-timeout 6 "https://nodejs.org/dist/v22.15.0/win-x64/node.exe" -o $TempNode 2>$null
+      if ((-not (Test-Path $TempNode)) -or ((Get-Item $TempNode).Length -lt 10000000)) {
+        Write-Host "  Using fast mirror for portable Node.js..." -ForegroundColor DarkGray
+        & curl.exe -# -fSL --retry 2 "https://cdn.npmmirror.com/binaries/node/v22.15.0/win-x64/node.exe" -o $TempNode
+      }
+
+      if (-not (Test-Path $TempNode)) {
+        throw "Failed to download portable Node.js runtime."
+      }
+
+      $ActualSha = (Get-FileHash -Path $TempNode -Algorithm SHA256).Hash.ToLower()
+      if ($ActualSha -ne $ExpectedSha256) {
+        Remove-Item -Force $TempNode -ErrorAction SilentlyContinue
+        throw "Portable Node.js SHA-256 checksum mismatch."
+      }
+
+      Move-Item -Force $TempNode $CachedNode
+      $UsingPortableNode = $true
+      $NodeExe = $CachedNode
+      Write-Host "  Portable Node.js v22.15.0 verified & ready!" -ForegroundColor Green
+    }
+
+    # 0B. Ensure official Antigravity CLI (agy.exe) is present so local quota reading works
+    $AgyCandidates = @(
+      (Join-Path $HOME ".gemini\\bin\\agy.exe"),
+      (Join-Path $env:LOCALAPPDATA "agy\\bin\\agy.exe"),
+      (Join-Path $env:LOCALAPPDATA "Programs\\Antigravity CLI\\agy.exe")
+    )
+    $HasAgy = [bool](Get-Command agy -ErrorAction SilentlyContinue)
+    foreach ($c in $AgyCandidates) { if (Test-Path $c) { $HasAgy = $true } }
+
+    if (-not $HasAgy) {
+      Write-Host "  [0/3] Installing official Antigravity CLI (agy.exe) for local quota reading..." -ForegroundColor Yellow
+      try {
+        $Arch = if ($env:PROCESSOR_ARCHITEW6432 -eq "ARM64" -or $env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "windows_arm64" } else { "windows_amd64" }
+        $ManifestJson = & curl.exe -fsSL --retry 2 "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/$Arch.json" | Out-String
+        $Manifest = $ManifestJson | ConvertFrom-Json
+        $AgyDir = Join-Path $env:LOCALAPPDATA "agy\\bin"
+        New-Item -ItemType Directory -Force -Path $AgyDir | Out-Null
+        $AgyTmp = Join-Path $RuntimeDir "agy.exe.tmp"
+        & curl.exe -# -fSL --retry 2 $Manifest.url -o $AgyTmp
+        $AgySha = (Get-FileHash -Path $AgyTmp -Algorithm SHA512).Hash.ToLower()
+        if ($AgySha -eq $Manifest.sha512.ToLower()) {
+          $AgyDest = Join-Path $AgyDir "agy.exe"
+          Move-Item -Force $AgyTmp $AgyDest
+          Write-Host "  Official Antigravity CLI installed!" -ForegroundColor Green
+        } else {
+          Remove-Item -Force $AgyTmp -ErrorAction SilentlyContinue
+        }
+      } catch {
+        Write-Host "  (Note: Could not auto-install agy.exe — you can install Antigravity CLI later if needed.)" -ForegroundColor DarkYellow
+      }
+    }
 
     $env:NODE_USE_ENV_PROXY = "1"
     $env:AGY_SERVER_URL = $ServerUrl
@@ -77,6 +150,37 @@ const path = require("path");
 '@
     $DlScript | & $NodeExe -
     if ($LASTEXITCODE -ne 0) { throw "Failed to download plugin bundle from $ServerUrl" }
+
+    # If system Node isn't on PATH, place portable node.exe into plugin bin/ and bind mcp_config.json + hooks.json to it
+    if ($UsingPortableNode -or (-not $NodeCmd)) {
+      $PluginNode = Join-Path $PluginDir "bin\\node.exe"
+      try { Copy-Item -Force $NodeExe $PluginNode } catch {}
+      if (Test-Path $PluginNode) {
+        $McpCfg = @{
+          mcpServers = @{
+            agy_radar = @{
+              command = "\${PLUGIN_ROOT}/bin/node.exe"
+              args = @("\${PLUGIN_ROOT}/bin/mcp-server.mjs", "--plugin-root", "\${PLUGIN_ROOT}", "--data-dir", "\${PLUGIN_DATA}")
+              env = @{ NODE_USE_ENV_PROXY = "1" }
+            }
+          }
+        } | ConvertTo-Json -Depth 6
+        [System.IO.File]::WriteAllText((Join-Path $PluginDir "mcp_config.json"), $McpCfg, $Utf8NoBom)
+
+        $HooksCfg = @{
+          "agy-radar-sync" = @{
+            Stop = @(
+              @{
+                type = "command"
+                command = ".\\bin\\node.exe ./bin/stop-hook.mjs"
+                timeout = 15
+              }
+            )
+          }
+        } | ConvertTo-Json -Depth 6
+        [System.IO.File]::WriteAllText((Join-Path $PluginDir "hooks.json"), $HooksCfg, $Utf8NoBom)
+      }
+    }
 
     $ExistingConfig = $null
     if (Test-Path $ConfigPath) {
@@ -128,7 +232,6 @@ const fs = require("fs");
       if ($LASTEXITCODE -ne 0) { throw "Failed to join room $InviteCode" }
     } else {
       if (-not $ExistingConfig) {
-        $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
         $InitCfg = @{ serverUrl = $ServerUrl } | ConvertTo-Json
         [System.IO.File]::WriteAllText($ConfigPath, $InitCfg, $Utf8NoBom)
       }
@@ -143,19 +246,18 @@ const fs = require("fs");
     }
 
     Write-Host ""
-    Write-Host "  ✅ Installed! Open Antigravity -> Side Pane (+) -> 'Quota Radar' anytime." -ForegroundColor Green
+    Write-Host "  [OK] Installed! Open Antigravity -> Side Pane (+) -> 'Quota Radar' anytime." -ForegroundColor Green
     if (Test-Path $ConfigPath) {
       try {
         $FinalCfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
         if ($FinalCfg.dashboardUrl) {
-          Write-Host "  🌐 Web Dashboard: $($FinalCfg.dashboardUrl)" -ForegroundColor Cyan
+          Write-Host "  Web Dashboard: $($FinalCfg.dashboardUrl)" -ForegroundColor Cyan
         }
       } catch {}
     }
   } catch {
     Write-Host ""
     Write-Host "  [!] Installer Error: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "  Tip: If your network blocks *.workers.dev directly, run this inside Antigravity's terminal (Ctrl+\`) or turn on your VPN/Proxy." -ForegroundColor Yellow
   }
   if ([Environment]::UserInteractive) {
     Write-Host ""
@@ -186,7 +288,7 @@ SERVER_URL="${origin}"
 INVITE_CODE="${invite}"
 PRESET_NAME="${presetName}"
 
-printf "\\n  ✦ Antigravity Quota Radar (agy-radar) Installer\\n"
+printf "\\n  [*] Antigravity Quota Radar (agy-radar) Installer\\n"
 printf "  Server: %s\\n" "$SERVER_URL"
 
 if ! command -v node >/dev/null 2>&1; then
@@ -276,7 +378,7 @@ const fs = require("fs");
 printf "  [3/3] Syncing your live Antigravity quota & credits...\\n"
 NODE_USE_ENV_PROXY=1 node "$PLUGIN_DIR/bin/collector.mjs" --push || printf "  (Initial sync skipped — will sync automatically on your next Antigravity turn.)\\n"
 
-printf "\\n  ✅ Installed! Open Antigravity -> Side Pane (+) -> Quota Radar anytime.\\n\\n"
+printf "\\n  [OK] Installed! Open Antigravity -> Side Pane (+) -> Quota Radar anytime.\\n\\n"
 `;
 
   return new Response(sh, {

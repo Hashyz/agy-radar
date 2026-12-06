@@ -68,6 +68,7 @@ export function findAgyBinary() {
   const candidates = isWin
     ? [
         path.join(os.homedir(), '.gemini', 'bin', 'agy.exe'),
+        path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'agy', 'bin', 'agy.exe'),
         path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity CLI', 'agy.exe'),
       ]
     : [
