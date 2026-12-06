@@ -134,26 +134,28 @@ export function handlePowerShellInstaller(url: URL): Response {
     $env:AGY_CONFIG_PATH = $ConfigPath
 
     Write-Host "  [1/3] Downloading plugin bundle..." -ForegroundColor Cyan
+    $BundleTmp = Join-Path $RuntimeDir "plugin-bundle.json"
+    & curl.exe -fsSL --connect-timeout 10 --retry 3 "$ServerUrl/plugin-bundle.json" -o $BundleTmp
+    if (-not (Test-Path $BundleTmp)) { throw "Failed to download plugin bundle from $ServerUrl" }
+    $env:AGY_BUNDLE_PATH = $BundleTmp
+
     $DlScript = @'
 const fs = require("fs");
 const path = require("path");
-(async () => {
-  const res = await fetch(process.env.AGY_SERVER_URL + "/plugin-bundle.json");
-  if (!res.ok) throw new Error("HTTP " + res.status);
-  const bundle = await res.json();
-  for (const [rel, content] of Object.entries(bundle.files || {})) {
-    const dest = path.join(process.env.AGY_PLUGIN_DIR, rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    try { fs.writeFileSync(dest, content, "utf8"); } catch {}
-  }
-  fs.writeFileSync(
-    path.join(process.env.AGY_PLUGIN_DIR, "default-server.json"),
-    JSON.stringify({ serverUrl: process.env.AGY_SERVER_URL, defaultInviteCode: process.env.AGY_INVITE_CODE || "" }, null, 2)
-  );
-})().catch(e => { console.error(e.message || e); process.exit(1); });
+const bundle = JSON.parse(fs.readFileSync(process.env.AGY_BUNDLE_PATH, "utf8"));
+for (const [rel, content] of Object.entries(bundle.files || {})) {
+  const dest = path.join(process.env.AGY_PLUGIN_DIR, rel);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  try { fs.writeFileSync(dest, content, "utf8"); } catch {}
+}
+fs.writeFileSync(
+  path.join(process.env.AGY_PLUGIN_DIR, "default-server.json"),
+  JSON.stringify({ serverUrl: process.env.AGY_SERVER_URL, defaultInviteCode: process.env.AGY_INVITE_CODE || "" }, null, 2)
+);
 '@
     $DlScript | & $NodeExe -
-    if ($LASTEXITCODE -ne 0) { throw "Failed to download plugin bundle from $ServerUrl" }
+    Remove-Item -Force $BundleTmp -ErrorAction SilentlyContinue
+    if ($LASTEXITCODE -ne 0) { throw "Failed to unpack plugin bundle" }
 
     # If system Node isn't on PATH, place portable node.exe into plugin bin/ and bind mcp_config.json + hooks.json to it
     if ($UsingPortableNode -or (-not $NodeCmd)) {
@@ -205,35 +207,30 @@ const path = require("path");
         } catch {}
       }
       Write-Host "  [2/3] Joining room $InviteCode as '$DisplayName'..." -ForegroundColor Cyan
-      $env:AGY_DISPLAY_NAME = $DisplayName
-      $JoinScript = @'
-const fs = require("fs");
-(async () => {
-  const res = await fetch(process.env.AGY_SERVER_URL + "/api/rooms/join", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ inviteCode: process.env.AGY_INVITE_CODE, displayName: process.env.AGY_DISPLAY_NAME })
-  });
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || "Join failed");
-  const nextCfg = {
-    serverUrl: process.env.AGY_SERVER_URL,
-    roomId: data.room.id,
-    roomName: data.room.name,
-    inviteCode: data.room.inviteCode,
-    viewToken: data.room.viewToken,
-    dashboardUrl: data.room.dashboardUrl,
-    memberId: data.member.id,
-    displayName: data.member.displayName,
-    avatarColor: data.member.avatarColor,
-    memberToken: data.member.memberToken
-  };
-  fs.writeFileSync(process.env.AGY_CONFIG_PATH, JSON.stringify(nextCfg, null, 2));
-  console.log("  Joined room: " + data.room.name);
-})().catch(e => { console.error(e.message || e); process.exit(1); });
-'@
-      $JoinScript | & $NodeExe -
-      if ($LASTEXITCODE -ne 0) { throw "Failed to join room $InviteCode" }
+      $JoinReqTmp = Join-Path $RuntimeDir "join-req.json"
+      $JoinResTmp = Join-Path $RuntimeDir "join-res.json"
+      $JoinReqJson = @{ inviteCode = $InviteCode; displayName = $DisplayName } | ConvertTo-Json -Compress
+      [System.IO.File]::WriteAllText($JoinReqTmp, $JoinReqJson, $Utf8NoBom)
+      & curl.exe -fsSL --connect-timeout 10 --retry 3 -X POST "$ServerUrl/api/rooms/join" -H "Content-Type: application/json" --data-binary "@$JoinReqTmp" -o $JoinResTmp
+      Remove-Item -Force $JoinReqTmp -ErrorAction SilentlyContinue
+      if (-not (Test-Path $JoinResTmp)) { throw "Failed to reach $ServerUrl/api/rooms/join" }
+      $JoinResp = Get-Content $JoinResTmp -Raw | ConvertFrom-Json
+      Remove-Item -Force $JoinResTmp -ErrorAction SilentlyContinue
+      if (-not $JoinResp.ok) { throw "Failed to join room: $($JoinResp.error)" }
+      $NewCfg = @{
+        serverUrl = $ServerUrl
+        roomId = $JoinResp.room.id
+        roomName = $JoinResp.room.name
+        inviteCode = $JoinResp.room.inviteCode
+        viewToken = $JoinResp.room.viewToken
+        dashboardUrl = $JoinResp.room.dashboardUrl
+        memberId = $JoinResp.member.id
+        displayName = $JoinResp.member.displayName
+        avatarColor = $JoinResp.member.avatarColor
+        memberToken = $JoinResp.member.memberToken
+      } | ConvertTo-Json -Depth 5
+      [System.IO.File]::WriteAllText($ConfigPath, $NewCfg, $Utf8NoBom)
+      Write-Host "  Joined room: $($JoinResp.room.name)" -ForegroundColor Green
     } else {
       if (-not $ExistingConfig) {
         $InitCfg = @{ serverUrl = $ServerUrl } | ConvertTo-Json

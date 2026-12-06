@@ -17047,6 +17047,7 @@ var StdioServerTransport = class {
 import {
   collectAndPushUsage,
   collectLocalUsage,
+  httpJson,
   readConfig,
   writeConfig
 } from "./collector.mjs";
@@ -17115,14 +17116,14 @@ async function buildAppState({ forceSync = false } = {}) {
   if (configured) {
     try {
       const codeParam = encodeURIComponent(cfg.viewToken || cfg.inviteCode || "");
-      const resp = await fetch(`${cfg.serverUrl}/api/rooms/view?code=${codeParam}`, {
+      const res = await httpJson(`${cfg.serverUrl}/api/rooms/view?code=${codeParam}`, {
         headers: { Authorization: `Bearer ${cfg.memberToken}` }
       });
-      const parsed = await resp.json();
+      const parsed = res.data || {};
       if (parsed.ok) {
         roomData = parsed;
       } else {
-        roomError = parsed.error || `HTTP ${resp.status}`;
+        roomError = parsed.error || `HTTP ${res.status}`;
       }
     } catch (err) {
       roomError = err?.message || "Unable to reach usage server";
@@ -17384,14 +17385,13 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       };
     }
     try {
-      const resp = await fetch(`${serverUrl}/api/rooms/create`, {
+      const res = await httpJson(`${serverUrl}/api/rooms/create`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ roomName, displayName })
+        bodyObj: { roomName, displayName }
       });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
+      const data = res.data || {};
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
       }
       writeConfig(
         {
@@ -17437,14 +17437,13 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       };
     }
     try {
-      const resp = await fetch(`${serverUrl}/api/rooms/join`, {
+      const res = await httpJson(`${serverUrl}/api/rooms/join`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ inviteCode, displayName })
+        bodyObj: { inviteCode, displayName }
       });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || `HTTP ${resp.status}`);
+      const data = res.data || {};
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
       }
       writeConfig(
         {

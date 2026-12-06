@@ -1,9 +1,14 @@
 import { execFile } from 'node:child_process';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {}
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -181,6 +186,50 @@ export async function collectLocalUsage() {
   };
 }
 
+export async function httpJson(url, { method = 'GET', headers = {}, bodyObj = undefined } = {}) {
+  const reqHeaders = { ...headers };
+  let bodyStr;
+  if (bodyObj !== undefined) {
+    bodyStr = JSON.stringify(bodyObj);
+    if (!reqHeaders['Content-Type']) reqHeaders['Content-Type'] = 'application/json';
+  }
+
+  // 1. Try native fetch first (fast path)
+  try {
+    const resp = await fetch(url, {
+      method,
+      headers: reqHeaders,
+      body: bodyStr,
+      signal: AbortSignal.timeout(10000),
+    });
+    const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+    return { ok: resp.ok, status: resp.status, data };
+  } catch {
+    // 2. Fallback to OS curl / curl.exe (handles broken router IPv6, TLS middleboxes, and transient resets)
+    const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
+    const args = ['-fsSL', '--retry', '2', '--connect-timeout', '10', '-X', method];
+    for (const [k, v] of Object.entries(reqHeaders)) {
+      args.push('-H', `${k}: ${v}`);
+    }
+    let tmpFile = '';
+    try {
+      if (bodyStr !== undefined) {
+        tmpFile = path.join(os.tmpdir(), `agy-radar-req-${process.pid}-${Date.now()}.json`);
+        fs.writeFileSync(tmpFile, bodyStr, 'utf8');
+        args.push('--data-binary', `@${tmpFile}`);
+      }
+      args.push(url);
+      const { stdout } = await execFileAsync(curlBin, args, { timeout: 25000, windowsHide: true });
+      const data = JSON.parse(stdout);
+      return { ok: Boolean(data.ok !== false), status: 200, data };
+    } finally {
+      if (tmpFile) {
+        try { fs.unlinkSync(tmpFile); } catch {}
+      }
+    }
+  }
+}
+
 export async function collectAndPushUsage(options = {}) {
   const pluginRoot = options.pluginRoot || DEFAULT_PLUGIN_ROOT;
   const cfg = readConfig(pluginRoot);
@@ -207,24 +256,30 @@ export async function collectAndPushUsage(options = {}) {
     };
   }
 
-  const resp = await fetch(`${cfg.serverUrl}/api/usage/push`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cfg.memberToken}`,
-    },
-    body: JSON.stringify({
-      lastModel: formattedModel,
-      remainingCredits: local.remainingCredits,
-      groups: local.groups,
-    }),
-  });
-
-  const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
-  if (!resp.ok || !data.ok) {
+  let pushRes;
+  try {
+    pushRes = await httpJson(`${cfg.serverUrl}/api/usage/push`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.memberToken}` },
+      bodyObj: {
+        lastModel: formattedModel,
+        remainingCredits: local.remainingCredits,
+        groups: local.groups,
+      },
+    });
+  } catch (err) {
     return {
       ok: false,
-      error: data.error || `Server returned HTTP ${resp.status}`,
+      error: err?.message || 'Network request failed',
+      local,
+    };
+  }
+
+  const data = pushRes.data || {};
+  if (!pushRes.ok || !data.ok) {
+    return {
+      ok: false,
+      error: data.error || `Server returned HTTP ${pushRes.status}`,
       local,
     };
   }
