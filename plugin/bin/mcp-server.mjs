@@ -17171,21 +17171,29 @@ function formatMarkdownSummary(state) {
     `### Team Usage \u2014 ${room.name} (\`${room.inviteCode}\`)`,
     `Web Dashboard: ${room.dashboardUrl}`,
     "",
-    "| Member | Gemini 5h | Gemini Weekly | Claude/GPT 5h | Claude/GPT Weekly | Credits | Last Model |",
-    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+    "| Member | Account | Gemini 5h | Gemini Weekly | Claude/GPT 5h | Claude/GPT Weekly | Credits | Last Model |",
+    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
   ];
   for (const m of members2) {
     if (!m.hasSynced) {
-      lines.push(`| **${m.displayName}** | *(unsynced)* | \u2014 | \u2014 | \u2014 | 0 | \u2014 |`);
+      lines.push(`| **${m.displayName}** | \u2014 | *(unsynced)* | \u2014 | \u2014 | \u2014 | 0 | \u2014 |`);
       continue;
     }
     const g5 = m.summary.gemini5h !== null ? `${Math.round(m.summary.gemini5h * 100)}% (${formatSec(m.summary.gemini5hResetSec)})` : "\u2014";
     const gw = m.summary.geminiWeekly !== null ? `${Math.round(m.summary.geminiWeekly * 100)}% (${formatSec(m.summary.geminiWeeklyResetSec)})` : "\u2014";
     const c5 = m.summary.claude5h !== null ? `${Math.round(m.summary.claude5h * 100)}% (${formatSec(m.summary.claude5hResetSec)})` : "\u2014";
     const cw = m.summary.claudeWeekly !== null ? `${Math.round(m.summary.claudeWeekly * 100)}% (${formatSec(m.summary.claudeWeeklyResetSec)})` : "\u2014";
+    const acctBadge = m.maskedEmail ? `\`${m.maskedEmail}\`` : "\u2014";
     lines.push(
-      `| **${m.displayName}**${m.isSelf ? " *(you)*" : ""} | ${g5} | ${gw} | ${c5} | ${cw} | ${m.remainingCredits ?? 0} | ${m.lastModel || "\u2014"} |`
+      `| **${m.displayName}**${m.isSelf ? " *(you)*" : ""} | ${acctBadge} | ${g5} | ${gw} | ${c5} | ${cw} | ${m.remainingCredits ?? 0} | ${m.lastModel || "\u2014"} |`
     );
+    for (const alt of (m.accounts || []).filter((a) => !a.isActive)) {
+      const ag5 = alt.summary?.gemini5h !== null ? `${Math.round(alt.summary.gemini5h * 100)}% (${formatSec(alt.summary.gemini5hResetSec)})` : "\u2014";
+      const agw = alt.summary?.geminiWeekly !== null ? `${Math.round(alt.summary.geminiWeekly * 100)}% (${formatSec(alt.summary.geminiWeeklyResetSec)})` : "\u2014";
+      lines.push(
+        `| \u21B3 *switched* | \`${alt.maskedEmail}\` | ${ag5} | ${agw} | \u2014 | \u2014 | ${alt.remainingCredits ?? 0} | ${alt.lastModel || "\u2014"} |`
+      );
+    }
   }
   return lines.join("\n");
 }
@@ -17335,6 +17343,22 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         inputSchema: {
           type: "object",
           properties: {}
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
+      },
+      {
+        name: "app_remove_account",
+        title: "Remove Switched Account Tab",
+        description: "Remove an unused switched account tab from a member card.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            memberId: { type: "string" },
+            accountKey: { type: "string" }
+          },
+          required: ["memberId", "accountKey"]
         },
         _meta: {
           ui: { visibility: ["app"] }
@@ -17497,6 +17521,26 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: "Disconnected from room." }],
+      structuredContent: state
+    };
+  }
+  if (name === "app_remove_account") {
+    const cfg = readConfig(pluginRoot);
+    if (cfg.serverUrl && args.memberId && args.accountKey) {
+      await httpJson(`${cfg.serverUrl}/api/rooms/account`, {
+        method: "DELETE",
+        headers: cfg.memberToken ? { Authorization: `Bearer ${cfg.memberToken}` } : {},
+        bodyObj: {
+          code: cfg.viewToken || cfg.inviteCode || "",
+          memberId: String(args.memberId),
+          accountKey: String(args.accountKey)
+        }
+      }).catch(() => {
+      });
+    }
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: "Removed switched account tab." }],
       structuredContent: state
     };
   }

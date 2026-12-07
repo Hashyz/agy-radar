@@ -1,4 +1,4 @@
--- Antigravity Team Usage Watcher D1 Schema
+-- Antigravity Quota Radar (agy-radar) D1 Schema
 
 CREATE TABLE IF NOT EXISTS rooms (
   id TEXT PRIMARY KEY,
@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS members (
   avatar_color TEXT NOT NULL DEFAULT '#8b5cf6',
   member_token_hash TEXT NOT NULL UNIQUE,
   last_model TEXT NOT NULL DEFAULT '',
+  masked_email TEXT NOT NULL DEFAULT '',
+  active_account_key TEXT NOT NULL DEFAULT '',
   remaining_credits INTEGER NOT NULL DEFAULT 0,
   quotas_json TEXT NOT NULL DEFAULT '{}',
   last_synced_at INTEGER NOT NULL,
@@ -30,6 +32,23 @@ CREATE TABLE IF NOT EXISTS members (
 );
 
 CREATE INDEX IF NOT EXISTS idx_members_room_id ON members(room_id);
+
+CREATE TABLE IF NOT EXISTS member_accounts (
+  id TEXT PRIMARY KEY,
+  member_id TEXT NOT NULL,
+  room_id TEXT NOT NULL,
+  account_key TEXT NOT NULL,
+  masked_email TEXT NOT NULL,
+  last_model TEXT NOT NULL DEFAULT '',
+  remaining_credits INTEGER NOT NULL DEFAULT 0,
+  quotas_json TEXT NOT NULL DEFAULT '{}',
+  last_synced_at INTEGER NOT NULL,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_accounts_room ON member_accounts(room_id);
+CREATE INDEX IF NOT EXISTS idx_member_accounts_member ON member_accounts(member_id);
 
 CREATE TABLE IF NOT EXISTS usage_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

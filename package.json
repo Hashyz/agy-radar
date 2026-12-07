@@ -27,7 +27,7 @@
     "build:plugin": "node scripts/build-plugin.mjs",
     "install:local": "node scripts/install-local-plugin.mjs",
     "deploy": "node scripts/deploy-cloudflare.mjs",
-    "typecheck": "npm --prefix worker exec tsc -- --noEmit"
+    "typecheck": "node worker/node_modules/typescript/bin/tsc -p worker/tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.1",

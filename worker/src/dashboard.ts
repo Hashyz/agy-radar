@@ -136,6 +136,25 @@ export function handleDashboardHtml(): Response {
     }
     .pill-credits { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
     .pill-model { color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35); background: rgba(139, 92, 246, 0.12); max-width: 165px; overflow: hidden; text-overflow: ellipsis; }
+    .pill-email { color: #67e8f9; border-color: rgba(6, 182, 212, 0.35); background: rgba(6, 182, 212, 0.1); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+    .acct-tabs {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;
+      padding-bottom: 10px; border-bottom: 1px dashed var(--border-subtle);
+    }
+    .acct-tab {
+      background: #0f121b; border: 1px solid var(--border); color: var(--text-muted);
+      border-radius: 8px; padding: 4px 8px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .acct-tab:hover { border-color: #3b4466; color: var(--text); }
+    .acct-tab.selected { border-color: var(--accent); background: rgba(139, 92, 246, 0.16); color: #fff; }
+    .acct-tab.ready:not(.selected) { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .acct-x {
+      margin-left: 2px; opacity: 0.6; font-family: sans-serif; font-weight: 700;
+      padding: 0 3px; border-radius: 4px;
+    }
+    .acct-x:hover { opacity: 1; color: var(--red); background: rgba(239, 68, 68, 0.15); }
 
     /* Antigravity View Usage Popup Style Group */
     .quota-group { margin-bottom: 14px; }
@@ -389,6 +408,27 @@ export function handleDashboardHtml(): Response {
     let lastFetchClientMs = 0;
     let browserAlertsOn = localStorage.getItem('agy_browser_alerts') === '1';
     const alertedBrowserKeys = new Set();
+    const selectedAccountByMember = {};
+
+    function selectAccountTab(memberId, accountKey) {
+      selectedAccountByMember[memberId] = accountKey;
+      renderDashboard();
+    }
+
+    async function removeAccountTab(ev, memberId, accountKey, label) {
+      ev.stopPropagation();
+      if (!confirm('Remove switched account tab "' + label + '"?')) return;
+      await fetch('/api/rooms/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: activeRoomCode, memberId, accountKey })
+      });
+      if (selectedAccountByMember[memberId] === accountKey) {
+        delete selectedAccountByMember[memberId];
+      }
+      showToast('Removed account tab ' + label);
+      refreshRoom();
+    }
 
     function showToast(msg) {
       const el = document.getElementById('toast');
@@ -697,15 +737,53 @@ export function handleDashboardHtml(): Response {
       let nextResetWho = '';
 
       for (const m of syncedMembers) {
-        const g5 = m.summary.gemini5h ?? 1;
-        const g5RemSec = Math.max(0, (m.summary.gemini5hResetSec || 0) - elapsedSec);
-        const effG5 = (m.summary.gemini5hResetSec > 0 && g5RemSec === 0) ? 1 : g5;
-        if (!bestMember || effG5 > bestMember.val) {
-          bestMember = { name: m.displayName, val: effG5 };
-        }
-        if (g5RemSec > 0 && (nextResetSec === null || g5RemSec < nextResetSec)) {
-          nextResetSec = g5RemSec;
-          nextResetWho = m.displayName;
+        const acctList = (m.accounts && m.accounts.length > 0)
+          ? m.accounts
+          : [{ accountKey: 'default', maskedEmail: m.maskedEmail || '', summary: m.summary, groups: m.groups }];
+
+        for (const acct of acctList) {
+          const who = acct.maskedEmail ? (m.displayName + ' (' + acct.maskedEmail + ')') : m.displayName;
+          const s = acct.summary || m.summary || {};
+          const g5 = s.gemini5h ?? 1;
+          const g5RemSec = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
+          const effG5 = (s.gemini5hResetSec > 0 && g5RemSec === 0) ? 1 : g5;
+          if (!bestMember || effG5 > bestMember.val) {
+            bestMember = { name: who, val: effG5 };
+          }
+          if (g5RemSec > 0 && (nextResetSec === null || g5RemSec < nextResetSec)) {
+            nextResetSec = g5RemSec;
+            nextResetWho = who;
+          }
+
+          // Browser notifications across ALL switched accounts
+          if (browserAlertsOn) {
+            for (const g of (acct.groups || [])) {
+              for (const b of (g.buckets || [])) {
+                const origR = b.resets_in_seconds || 0;
+                const remR = Math.max(0, origR - elapsedSec);
+                const justReset = origR > 0 && remR === 0;
+                const frac = justReset ? 1 : (b.effective_remaining_fraction ?? b.remaining_fraction ?? 1);
+                const pct = Math.round(frac * 100);
+                if (justReset) {
+                  const k = m.id + ':' + acct.accountKey + ':' + b.id + ':' + b.reset_time + ':reset';
+                  if (!alertedBrowserKeys.has(k)) {
+                    alertedBrowserKeys.add(k);
+                    new Notification('⚡ Quota Reset to 100%: ' + who, {
+                      body: g.name + ' (' + shortBucketLabel(b.name, b.window) + ') is back at 100%!'
+                    });
+                  }
+                } else if (frac <= threshold) {
+                  const k = m.id + ':' + acct.accountKey + ':' + b.id + ':' + b.reset_time + ':low';
+                  if (!alertedBrowserKeys.has(k)) {
+                    alertedBrowserKeys.add(k);
+                    new Notification('⚠️ Low Quota: ' + who + ' (' + pct + '%)', {
+                      body: g.name + ' — ' + shortBucketLabel(b.name, b.window) + ' has ' + pct + '% remaining.'
+                    });
+                  }
+                }
+              }
+            }
+          }
         }
       }
 
@@ -738,35 +816,45 @@ export function handleDashboardHtml(): Response {
       }
 
       const cardsHtml = members.map(m => {
-        const groups = (m.groups && m.groups.length > 0) ? m.groups : defaultGroupsPlaceholder();
-        const groupsHtml = groups.map(g => {
+        const accts = Array.isArray(m.accounts) ? m.accounts : [];
+        const selectedKey = selectedAccountByMember[m.id] || m.activeAccountKey || (accts[0] && accts[0].accountKey) || '';
+        const selectedAcct = accts.find(a => a.accountKey === selectedKey) || accts[0] || null;
+
+        const displayGroups = selectedAcct && selectedAcct.groups && selectedAcct.groups.length > 0
+          ? selectedAcct.groups
+          : ((m.groups && m.groups.length > 0) ? m.groups : defaultGroupsPlaceholder());
+        const displayModel = selectedAcct ? (selectedAcct.lastModel || m.lastModel) : m.lastModel;
+        const displayCredits = selectedAcct ? (selectedAcct.remainingCredits ?? 0) : (m.remainingCredits ?? 0);
+        const displaySyncedAt = selectedAcct ? (selectedAcct.lastSyncedAt || m.lastSyncedAt) : m.lastSyncedAt;
+        const activeEmailLabel = m.maskedEmail || (accts.find(a => a.isActive)?.maskedEmail) || (accts[0]?.maskedEmail) || '';
+
+        let acctTabsHtml = '';
+        if (accts.length >= 2) {
+          acctTabsHtml = '<div class="acct-tabs">' + accts.map(a => {
+            const s = a.summary || {};
+            const g5Rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
+            const g5Eff = (s.gemini5hResetSec > 0 && g5Rem === 0) ? 1 : (s.gemini5h ?? 1);
+            const g5Pct = Math.round(g5Eff * 100);
+            const isSel = selectedAcct && selectedAcct.accountKey === a.accountKey;
+            const isReady = !a.isActive && g5Pct >= 99;
+            const dotPrefix = a.isActive ? '🟢 ' : (isReady ? '⚡ ' : '');
+            const removeX = !a.isActive
+              ? '<span class="acct-x" title="Remove unused account tab" onclick="removeAccountTab(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(a.accountKey) + '\\', \\'' + escapeHtml(a.maskedEmail.replace(/'/g, '')) + '\\')">×</span>'
+              : '';
+            return '<button class="acct-tab ' + (isSel ? 'selected ' : '') + (isReady ? 'ready' : '') +
+              '" onclick="selectAccountTab(\\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(a.accountKey) + '\\')">' +
+              dotPrefix + escapeHtml(a.maskedEmail) + ' · ' + g5Pct + '%' + removeX +
+            '</button>';
+          }).join('') + '</div>';
+        }
+
+        const groupsHtml = displayGroups.map(g => {
           const rows = (g.buckets || []).map(b => {
             const origReset = b.resets_in_seconds || 0;
             const remSec = Math.max(0, origReset - elapsedSec);
             const justResetLive = origReset > 0 && remSec === 0;
             const frac = !m.hasSynced ? 1 : (justResetLive ? 1 : (b.effective_remaining_fraction ?? b.remaining_fraction ?? 1));
             const pct = Math.round(frac * 100);
-
-            // Optional browser notification check
-            if (browserAlertsOn && m.hasSynced) {
-              if (justResetLive) {
-                const k = m.id + ':' + b.id + ':' + b.reset_time + ':reset';
-                if (!alertedBrowserKeys.has(k)) {
-                  alertedBrowserKeys.add(k);
-                  new Notification('⚡ Quota Reset to 100%: ' + m.displayName, {
-                    body: g.name + ' (' + shortBucketLabel(b.name, b.window) + ') is back at 100%!'
-                  });
-                }
-              } else if (frac <= threshold) {
-                const k = m.id + ':' + b.id + ':' + b.reset_time + ':low';
-                if (!alertedBrowserKeys.has(k)) {
-                  alertedBrowserKeys.add(k);
-                  new Notification('⚠️ Low Quota: ' + m.displayName + ' (' + pct + '%)', {
-                    body: g.name + ' — ' + shortBucketLabel(b.name, b.window) + ' has ' + pct + '% remaining.'
-                  });
-                }
-              }
-            }
 
             let subText = '';
             if (!m.hasSynced) {
@@ -797,10 +885,13 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }).join('');
 
-        const modelBadge = m.lastModel
-          ? '<span class="pill pill-model" title="Last active model">✦ ' + escapeHtml(m.lastModel) + '</span>'
+        const emailBadge = activeEmailLabel
+          ? '<span class="pill pill-email" title="Active signed-in account (masked locally)">' + escapeHtml(activeEmailLabel) + '</span>'
           : '';
-        const creditsBadge = '<span class="pill pill-credits">⚡ ' + (m.remainingCredits ?? 0) + ' Credits</span>';
+        const modelBadge = displayModel
+          ? '<span class="pill pill-model" title="Last active model">✦ ' + escapeHtml(displayModel) + '</span>'
+          : '';
+        const creditsBadge = '<span class="pill pill-credits">⚡ ' + displayCredits + ' Credits</span>';
 
         return '<div class="member-card">' +
           '<div class="card-head">' +
@@ -810,12 +901,14 @@ export function handleDashboardHtml(): Response {
                 '<div class="user-name-row">' +
                   '<span class="user-name">' + escapeHtml(m.displayName) + '</span>' +
                   '<span class="status-dot ' + (m.isOnline ? 'online' : '') + '" title="' + (m.isOnline ? 'Active recently' : 'Idle / Offline') + '"></span>' +
+                  emailBadge +
                 '</div>' +
-                '<div class="sync-meta">' + escapeHtml(formatAgo(m.lastSyncedAt)) + '</div>' +
+                '<div class="sync-meta">' + escapeHtml(formatAgo(displaySyncedAt)) + (selectedAcct && !selectedAcct.isActive ? ' · Switched account' : '') + '</div>' +
               '</div>' +
             '</div>' +
             '<div class="badges-col">' + creditsBadge + modelBadge + '</div>' +
           '</div>' +
+          acctTabsHtml +
           groupsHtml +
           '<div class="card-foot">' +
             '<span>🔥 ' + escapeHtml(m.burnRate ? m.burnRate.paceNote : 'Steady') + '</span>' +

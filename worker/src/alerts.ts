@@ -1,4 +1,4 @@
-import { Env, MemberRow, QuotaGroup, RoomRow } from './types';
+import { Env, MemberAccountRow, MemberRow, QuotaGroup, RoomRow } from './types';
 
 export interface AlertDeliveryResult {
   discord?: { sent: boolean; error?: string };
@@ -88,6 +88,8 @@ export async function evaluatePushAlerts(
   env: Env,
   room: RoomRow,
   member: MemberRow,
+  accountKey: string,
+  maskedEmail: string,
   prevGroups: QuotaGroup[],
   nextGroups: QuotaGroup[],
   now: number
@@ -104,6 +106,8 @@ export async function evaluatePushAlerts(
   }
 
   const threshold = room.low_threshold > 0 ? room.low_threshold : 0.15;
+  const acctScope = accountKey || 'default';
+  const whoLabel = maskedEmail ? `${member.display_name} (${maskedEmail})` : member.display_name;
 
   for (const group of nextGroups) {
     for (const bucket of group.buckets || []) {
@@ -112,28 +116,28 @@ export async function evaluatePushAlerts(
 
       // 1. Low quota threshold alert
       if (bucket.remaining_fraction <= threshold) {
-        const dedupKey = `${member.id}:${bucket.id}:${resetKey}:low`;
+        const dedupKey = `${member.id}:${acctScope}:${bucket.id}:${resetKey}:low`;
         if (await claimAlertDedup(env.DB, dedupKey, room.id, now)) {
           const resetLabel = formatResetCountdown(bucket.reset_time, now);
           await dispatchRoomAlert(
             room,
-            `⚠️ Low Quota: ${member.display_name} (${pct}% left)`,
-            `${member.display_name}'s ${group.name} — ${bucket.name} dropped to ${pct}%.\n${resetLabel}`,
+            `⚠️ Low Quota: ${whoLabel} (${pct}% left)`,
+            `${whoLabel}'s ${group.name} — ${bucket.name} dropped to ${pct}%.\n${resetLabel}`,
             0xf59e0b
           );
         }
       }
 
-      // 2. Quota reset back to ~100% detected on push
+      // 2. Quota reset back to ~100% detected on push (same accountKey only)
       const prev = prevMap.get(bucket.id);
       if (prev && prev.frac < 0.85 && bucket.remaining_fraction >= 0.98) {
         const prevResetKey = prev.resetTime || 'prev-window';
-        const dedupKey = `${member.id}:${bucket.id}:${prevResetKey}:reset100`;
+        const dedupKey = `${member.id}:${acctScope}:${bucket.id}:${prevResetKey}:reset100`;
         if (await claimAlertDedup(env.DB, dedupKey, room.id, now)) {
           await dispatchRoomAlert(
             room,
-            `⚡ Quota Refreshed: ${member.display_name} (100%)`,
-            `${member.display_name}'s ${group.name} — ${bucket.name} is back at ${pct}%!`,
+            `⚡ Quota Refreshed: ${whoLabel} (100%)`,
+            `${whoLabel}'s ${group.name} — ${bucket.name} is back at ${pct}%!`,
             0x10b981
           );
         }
@@ -146,7 +150,6 @@ export async function runScheduledResetChecks(env: Env): Promise<number> {
   const now = Date.now();
   let alertsSent = 0;
 
-  // Fetch rooms that actually have Discord or Telegram configured
   const roomsRes = await env.DB.prepare(
     `SELECT * FROM rooms WHERE discord_webhook_url != '' OR (telegram_bot_token != '' AND telegram_chat_id != '')`
   ).all<RoomRow>();
@@ -155,8 +158,55 @@ export async function runScheduledResetChecks(env: Env): Promise<number> {
     const membersRes = await env.DB.prepare('SELECT * FROM members WHERE room_id = ?')
       .bind(room.id)
       .all<MemberRow>();
+    const memberMap = new Map<string, MemberRow>();
+    for (const m of membersRes.results || []) memberMap.set(m.id, m);
 
+    // Check ALL tracked accounts (including switched/inactive accounts!)
+    const acctsRes = await env.DB.prepare('SELECT * FROM member_accounts WHERE room_id = ?')
+      .bind(room.id)
+      .all<MemberAccountRow>();
+    const membersWithAccts = new Set<string>();
+
+    for (const acct of acctsRes.results || []) {
+      membersWithAccts.add(acct.member_id);
+      const member = memberMap.get(acct.member_id);
+      if (!member) continue;
+      let parsed: { groups?: QuotaGroup[] } = {};
+      try {
+        parsed = JSON.parse(acct.quotas_json || '{}');
+      } catch {
+        continue;
+      }
+
+      const whoLabel = acct.masked_email
+        ? `${member.display_name} (${acct.masked_email})`
+        : member.display_name;
+
+      for (const group of parsed.groups || []) {
+        for (const bucket of group.buckets || []) {
+          if (typeof bucket.remaining_fraction !== 'number' || bucket.remaining_fraction >= 0.90) {
+            continue;
+          }
+          const resetMs = Date.parse(bucket.reset_time || '');
+          if (!isNaN(resetMs) && resetMs > 86400000 && now >= resetMs) {
+            const dedupKey = `${member.id}:${acct.account_key}:${bucket.id}:${bucket.reset_time}:reset100`;
+            if (await claimAlertDedup(env.DB, dedupKey, room.id, now)) {
+              await dispatchRoomAlert(
+                room,
+                `⚡ Quota Reset to 100%: ${whoLabel}`,
+                `${whoLabel}'s ${group.name} — ${bucket.name} reset timer completed and is back at 100%!`,
+                0x10b981
+              );
+              alertsSent++;
+            }
+          }
+        }
+      }
+    }
+
+    // Fallback for legacy members that haven't pushed a multi-account row yet
     for (const member of membersRes.results || []) {
+      if (membersWithAccts.has(member.id)) continue;
       let parsed: { groups?: QuotaGroup[] } = {};
       try {
         parsed = JSON.parse(member.quotas_json || '{}');
@@ -171,7 +221,7 @@ export async function runScheduledResetChecks(env: Env): Promise<number> {
           }
           const resetMs = Date.parse(bucket.reset_time || '');
           if (!isNaN(resetMs) && resetMs > 86400000 && now >= resetMs) {
-            const dedupKey = `${member.id}:${bucket.id}:${bucket.reset_time}:reset100`;
+            const dedupKey = `${member.id}:default:${bucket.id}:${bucket.reset_time}:reset100`;
             if (await claimAlertDedup(env.DB, dedupKey, room.id, now)) {
               await dispatchRoomAlert(
                 room,
@@ -187,7 +237,6 @@ export async function runScheduledResetChecks(env: Env): Promise<number> {
     }
   }
 
-  // Prune old alert_events (> 14 days) and old snapshots (> 8 days)
   await env.DB.prepare('DELETE FROM alert_events WHERE created_at < ?')
     .bind(now - 14 * 86400 * 1000)
     .run();

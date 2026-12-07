@@ -43,10 +43,25 @@ export interface MemberRow {
   avatar_color: string;
   member_token_hash: string;
   last_model: string;
+  masked_email?: string;
+  active_account_key?: string;
   remaining_credits: number;
   quotas_json: string;
   last_synced_at: number;
   created_at: number;
+}
+
+export interface MemberAccountRow {
+  id: string;
+  member_id: string;
+  room_id: string;
+  account_key: string;
+  masked_email: string;
+  last_model: string;
+  remaining_credits: number;
+  quotas_json: string;
+  last_synced_at: number;
+  is_active: number;
 }
 
 export interface SnapshotRow {

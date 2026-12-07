@@ -1,5 +1,13 @@
 import { dispatchRoomAlert, evaluatePushAlerts } from './alerts';
-import { Env, MemberRow, QuotaBucket, QuotaGroup, RoomRow, SnapshotRow } from './types';
+import {
+  Env,
+  MemberAccountRow,
+  MemberRow,
+  QuotaBucket,
+  QuotaGroup,
+  RoomRow,
+  SnapshotRow,
+} from './types';
 
 let schemaInitialized = false;
 
@@ -43,6 +51,8 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       avatar_color TEXT NOT NULL DEFAULT '#8b5cf6',
       member_token_hash TEXT NOT NULL UNIQUE,
       last_model TEXT NOT NULL DEFAULT '',
+      masked_email TEXT NOT NULL DEFAULT '',
+      active_account_key TEXT NOT NULL DEFAULT '',
       remaining_credits INTEGER NOT NULL DEFAULT 0,
       quotas_json TEXT NOT NULL DEFAULT '{}',
       last_synced_at INTEGER NOT NULL,
@@ -50,6 +60,21 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_members_room_id ON members(room_id)`,
+    `CREATE TABLE IF NOT EXISTS member_accounts (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      account_key TEXT NOT NULL,
+      masked_email TEXT NOT NULL,
+      last_model TEXT NOT NULL DEFAULT '',
+      remaining_credits INTEGER NOT NULL DEFAULT 0,
+      quotas_json TEXT NOT NULL DEFAULT '{}',
+      last_synced_at INTEGER NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_member_accounts_room ON member_accounts(room_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_member_accounts_member ON member_accounts(member_id)`,
     `CREATE TABLE IF NOT EXISTS usage_snapshots (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       member_id TEXT NOT NULL,
@@ -73,6 +98,9 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   ];
 
   await db.batch(statements.map((sql) => db.prepare(sql)));
+  // Auto-migrate existing D1 members table if created before multi-account support
+  await db.prepare(`ALTER TABLE members ADD COLUMN masked_email TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN active_account_key TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   schemaInitialized = true;
 }
 
@@ -429,12 +457,34 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       return jsonResponse({ ok: false, error: 'Room no longer exists.' }, 404);
     }
 
+    const rawMaskedEmail =
+      typeof body.maskedEmail === 'string'
+        ? body.maskedEmail.trim().replace(/[^a-zA-Z0-9._*+-]/g, '').slice(0, 24)
+        : '';
+    const rawAccountKey =
+      typeof body.accountKey === 'string'
+        ? body.accountKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
+        : '';
+
+    const maskedEmail = rawMaskedEmail || member.masked_email || '';
+    const accountKey = rawAccountKey || member.active_account_key || '';
+
     let prevGroups: QuotaGroup[] = [];
-    try {
-      const parsedPrev = JSON.parse(member.quotas_json || '{}');
-      if (Array.isArray(parsedPrev.groups)) prevGroups = parsedPrev.groups;
-    } catch {
-      // ignore
+    if (accountKey) {
+      const prevAcct = await env.DB.prepare(`SELECT quotas_json FROM member_accounts WHERE id = ?`)
+        .bind(`${member.id}:${accountKey}`)
+        .first<{ quotas_json: string }>();
+      if (prevAcct?.quotas_json) {
+        try {
+          const parsedPrev = JSON.parse(prevAcct.quotas_json);
+          if (Array.isArray(parsedPrev.groups)) prevGroups = parsedPrev.groups;
+        } catch {}
+      }
+    } else {
+      try {
+        const parsedPrev = JSON.parse(member.quotas_json || '{}');
+        if (Array.isArray(parsedPrev.groups)) prevGroups = parsedPrev.groups;
+      } catch {}
     }
 
     const groups = sanitizeGroups(body.groups);
@@ -452,11 +502,40 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     await env.DB.prepare(
       `UPDATE members
-       SET last_model = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?
+       SET last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?
        WHERE id = ?`
     )
-      .bind(lastModel, remainingCredits, quotasJson, now, member.id)
+      .bind(lastModel, maskedEmail, accountKey, remainingCredits, quotasJson, now, member.id)
       .run();
+
+    if (accountKey && maskedEmail && nextGroups.length > 0) {
+      const acctRowId = `${member.id}:${accountKey}`;
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE member_accounts SET is_active = 0 WHERE member_id = ?`).bind(member.id),
+        env.DB.prepare(
+          `INSERT INTO member_accounts
+           (id, member_id, room_id, account_key, masked_email, last_model, remaining_credits, quotas_json, last_synced_at, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+           ON CONFLICT(id) DO UPDATE SET
+             masked_email = excluded.masked_email,
+             last_model = CASE WHEN excluded.last_model != '' THEN excluded.last_model ELSE member_accounts.last_model END,
+             remaining_credits = excluded.remaining_credits,
+             quotas_json = excluded.quotas_json,
+             last_synced_at = excluded.last_synced_at,
+             is_active = 1`
+        ).bind(
+          acctRowId,
+          member.id,
+          room.id,
+          accountKey,
+          maskedEmail,
+          lastModel,
+          remainingCredits,
+          quotasJson,
+          now
+        ),
+      ]);
+    }
 
     // Decide whether to record a historical snapshot (max every 10 mins OR >= 1% change OR credit change)
     const fracs = extractBucketFractions(nextGroups);
@@ -495,7 +574,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     }
 
     if (nextGroups.length > 0) {
-      await evaluatePushAlerts(env, room, member, prevGroups, nextGroups, now);
+      await evaluatePushAlerts(env, room, member, accountKey, maskedEmail, prevGroups, nextGroups, now);
     }
 
     return jsonResponse({
@@ -551,6 +630,22 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     )
       .bind(room.id)
       .all<MemberRow>();
+
+    const acctsRes = await env.DB.prepare(
+      `SELECT * FROM member_accounts WHERE room_id = ? ORDER BY is_active DESC, last_synced_at DESC`
+    )
+      .bind(room.id)
+      .all<MemberAccountRow>();
+
+    const acctsByMember = new Map<string, MemberAccountRow[]>();
+    for (const a of acctsRes.results || []) {
+      let list = acctsByMember.get(a.member_id);
+      if (!list) {
+        list = [];
+        acctsByMember.set(a.member_id, list);
+      }
+      list.push(a);
+    }
 
     const sevenDaysAgo = now - 7 * 86400 * 1000;
     const snapsRes = await env.DB.prepare(
@@ -617,17 +712,76 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         now
       );
 
+      const rawMemberAccts = acctsByMember.get(m.id) || [];
+      const labelCounts = new Map<string, number>();
+      for (const a of rawMemberAccts) {
+        labelCounts.set(a.masked_email, (labelCounts.get(a.masked_email) || 0) + 1);
+      }
+      const seenLabelIdx = new Map<string, number>();
+
+      const accounts = rawMemberAccts.map((a) => {
+        let aRawGroups: QuotaGroup[] = [];
+        try {
+          const p = JSON.parse(a.quotas_json || '{}');
+          if (Array.isArray(p.groups)) aRawGroups = p.groups;
+        } catch {}
+        const aEffGroups = computeEffectiveGroups(aRawGroups, now);
+        const aFracs = extractBucketFractions(aEffGroups);
+        let aG5ResetSec = 0;
+        let aGwResetSec = 0;
+        let aC5ResetSec = 0;
+        let aCwResetSec = 0;
+        for (const g of aEffGroups) {
+          for (const b of g.buckets) {
+            if (b.id === 'gemini-5h') aG5ResetSec = b.resets_in_seconds || 0;
+            if (b.id === 'gemini-weekly') aGwResetSec = b.resets_in_seconds || 0;
+            if (b.id === '3p-5h') aC5ResetSec = b.resets_in_seconds || 0;
+            if (b.id === '3p-weekly') aCwResetSec = b.resets_in_seconds || 0;
+          }
+        }
+
+        let displayEmail = a.masked_email;
+        if ((labelCounts.get(a.masked_email) || 0) > 1) {
+          const nextIdx = (seenLabelIdx.get(a.masked_email) || 0) + 1;
+          seenLabelIdx.set(a.masked_email, nextIdx);
+          displayEmail = `${a.masked_email} #${nextIdx}`;
+        }
+
+        return {
+          accountKey: a.account_key,
+          maskedEmail: displayEmail,
+          isActive: a.is_active === 1,
+          lastModel: a.last_model,
+          remainingCredits: a.remaining_credits,
+          lastSyncedAt: a.last_synced_at,
+          groups: aEffGroups,
+          summary: {
+            gemini5h: aFracs.gemini5h,
+            geminiWeekly: aFracs.geminiWeekly,
+            claude5h: aFracs.claude5h,
+            claudeWeekly: aFracs.claudeWeekly,
+            gemini5hResetSec: aG5ResetSec,
+            geminiWeeklyResetSec: aGwResetSec,
+            claude5hResetSec: aC5ResetSec,
+            claudeWeeklyResetSec: aCwResetSec,
+          },
+        };
+      });
+
       return {
         id: m.id,
         isSelf: m.id === callerMemberId,
         displayName: m.display_name,
         avatarColor: m.avatar_color,
+        maskedEmail: m.masked_email || (accounts[0]?.maskedEmail ?? ''),
+        activeAccountKey: m.active_account_key || (accounts[0]?.accountKey ?? ''),
         lastModel: m.last_model,
         remainingCredits: m.remaining_credits,
         lastSyncedAt: m.last_synced_at,
         hasSynced: m.last_synced_at > 0,
         isOnline: m.last_synced_at > 0 && now - m.last_synced_at < 12 * 60 * 1000,
         groups: effectiveGroups,
+        accounts,
         summary: {
           gemini5h: fracs.gemini5h,
           geminiWeekly: fracs.geminiWeekly,
@@ -798,12 +952,56 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     if (!room) return jsonResponse({ ok: false, error: 'Room not found.' }, 404);
 
     await env.DB.batch([
+      env.DB.prepare(`DELETE FROM member_accounts WHERE member_id = ? AND room_id = ?`).bind(
+        targetMemberId,
+        room.id
+      ),
       env.DB.prepare(`DELETE FROM usage_snapshots WHERE member_id = ? AND room_id = ?`).bind(
         targetMemberId,
         room.id
       ),
       env.DB.prepare(`DELETE FROM members WHERE id = ? AND room_id = ?`).bind(targetMemberId, room.id),
     ]);
+
+    return jsonResponse({ ok: true });
+  }
+
+  // DELETE /api/rooms/account (remove an old/unused switched account tab)
+  if (path === '/api/rooms/account' && request.method === 'DELETE') {
+    const body: any = await request.json().catch(() => ({}));
+    const rawCode = String(body.code || body.inviteCode || '').trim();
+    const targetMemberId = String(body.memberId || '').trim();
+    const targetAccountKey = String(body.accountKey || '').trim();
+    const memberToken = extractBearerToken(request, body);
+
+    let room: RoomRow | null = null;
+    if (memberToken) {
+      const tokenHash = await sha256Hex(memberToken);
+      const caller = await env.DB.prepare(`SELECT * FROM members WHERE member_token_hash = ?`)
+        .bind(tokenHash)
+        .first<MemberRow>();
+      if (caller) {
+        room = await env.DB.prepare(`SELECT * FROM rooms WHERE id = ?`)
+          .bind(caller.room_id)
+          .first<RoomRow>();
+      }
+    }
+    if (!room && rawCode) {
+      room = await env.DB.prepare(
+        `SELECT * FROM rooms WHERE UPPER(invite_code) = ? OR view_token = ?`
+      )
+        .bind(rawCode.toUpperCase(), rawCode)
+        .first<RoomRow>();
+    }
+    if (!room || !targetMemberId || !targetAccountKey) {
+      return jsonResponse({ ok: false, error: 'Missing room, memberId, or accountKey.' }, 400);
+    }
+
+    await env.DB.prepare(
+      `DELETE FROM member_accounts WHERE room_id = ? AND member_id = ? AND account_key = ?`
+    )
+      .bind(room.id, targetMemberId, targetAccountKey)
+      .run();
 
     return jsonResponse({ ok: true });
   }

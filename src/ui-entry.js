@@ -12,6 +12,7 @@ let setupTab = 'join'; // 'join' | 'create'
 let showInviteBox = false;
 let busy = false;
 let canOpenLinks = false;
+const selectedAcctByMember = {};
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -133,7 +134,7 @@ function renderLocalPreviewCard(localPreview) {
       <div class="u-row">
         <div class="avatar" style="background:#8b5cf6;">ME</div>
         <div>
-          <div class="u-name">My Local Quota</div>
+          <div class="u-name">My Local Quota ${localPreview.maskedEmail ? `<span class="pill pill-email">${escapeHtml(localPreview.maskedEmail)}</span>` : ''}</div>
           <div class="u-meta">Live from local Antigravity CLI</div>
         </div>
       </div>
@@ -227,7 +228,35 @@ function render() {
 
   const cardsHtml = members
     .map((m) => {
-      const groups = (m.groups || [])
+      const accts = Array.isArray(m.accounts) ? m.accounts : [];
+      const selKey = selectedAcctByMember[m.id] || m.activeAccountKey || accts[0]?.accountKey || '';
+      const selAcct = accts.find((a) => a.accountKey === selKey) || accts[0] || null;
+      const dispGroups = selAcct?.groups?.length ? selAcct.groups : m.groups || [];
+      const dispCredits = selAcct ? selAcct.remainingCredits ?? 0 : m.remainingCredits ?? 0;
+      const dispModel = selAcct ? selAcct.lastModel || m.lastModel : m.lastModel;
+      const dispSyncedAt = selAcct ? selAcct.lastSyncedAt || m.lastSyncedAt : m.lastSyncedAt;
+      const activeEmail = m.maskedEmail || accts.find((a) => a.isActive)?.maskedEmail || accts[0]?.maskedEmail || '';
+
+      const acctTabsHtml =
+        accts.length >= 2
+          ? `<div class="acct-tabs">${accts
+              .map((a) => {
+                const s = a.summary || {};
+                const g5Rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
+                const g5Eff = s.gemini5hResetSec > 0 && g5Rem === 0 ? 1 : s.gemini5h ?? 1;
+                const g5Pct = Math.round(g5Eff * 100);
+                const isSel = selAcct && selAcct.accountKey === a.accountKey;
+                const isReady = !a.isActive && g5Pct >= 99;
+                const prefix = a.isActive ? '🟢 ' : isReady ? '⚡ ' : '';
+                const remBtn = !a.isActive
+                  ? `<span class="acct-x" data-rm-acct="${escapeHtml(a.accountKey)}" data-rm-mem="${escapeHtml(m.id)}">×</span>`
+                  : '';
+                return `<button class="acct-tab ${isSel ? 'selected' : ''} ${isReady ? 'ready' : ''}" data-sel-mem="${escapeHtml(m.id)}" data-sel-acct="${escapeHtml(a.accountKey)}">${prefix}${escapeHtml(a.maskedEmail)} · ${g5Pct}%${remBtn}</button>`;
+              })
+              .join('')}</div>`
+          : '';
+
+      const groups = dispGroups
         .map((g) => {
           const rows = (g.buckets || [])
             .map((b) => {
@@ -264,15 +293,16 @@ function render() {
           <div class="u-row">
             <div class="avatar" style="background:${escapeHtml(m.avatarColor || '#8b5cf6')}">${escapeHtml(initials(m.displayName))}</div>
             <div style="min-width:0;">
-              <div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<span class="dot ${m.isOnline ? 'online' : ''}"></span></div>
-              <div class="u-meta">${escapeHtml(formatAgo(m.lastSyncedAt))}</div>
+              <div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<span class="dot ${m.isOnline ? 'online' : ''}"></span>${activeEmail ? `<span class="pill pill-email">${escapeHtml(activeEmail)}</span>` : ''}</div>
+              <div class="u-meta">${escapeHtml(formatAgo(dispSyncedAt))}${selAcct && !selAcct.isActive ? ' · Switched' : ''}</div>
             </div>
           </div>
           <div class="pills">
-            <span class="pill">⚡ ${m.remainingCredits ?? 0} Credits</span>
-            ${m.lastModel ? `<span class="pill">✦ ${escapeHtml(m.lastModel)}</span>` : ''}
+            <span class="pill">⚡ ${dispCredits} Credits</span>
+            ${dispModel ? `<span class="pill">✦ ${escapeHtml(dispModel)}</span>` : ''}
           </div>
         </div>
+        ${acctTabsHtml}
         ${groups}
         <div class="foot">
           <span>🔥 ${escapeHtml(m.burnRate?.paceNote || 'Steady')}</span>
@@ -307,6 +337,39 @@ function render() {
 }
 
 function bindEvents() {
+  document.querySelectorAll('[data-sel-acct]').forEach((btn) => {
+    btn.onclick = () => {
+      const memId = btn.getAttribute('data-sel-mem');
+      const acctKey = btn.getAttribute('data-sel-acct');
+      if (memId && acctKey) {
+        selectedAcctByMember[memId] = acctKey;
+        render();
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-rm-acct]').forEach((el) => {
+    el.onclick = async (ev) => {
+      ev.stopPropagation();
+      const memberId = el.getAttribute('data-rm-mem');
+      const accountKey = el.getAttribute('data-rm-acct');
+      if (!memberId || !accountKey) return;
+      try {
+        const res = await app.callServerTool({
+          name: 'app_remove_account',
+          arguments: { memberId, accountKey },
+        });
+        if (res?.structuredContent) {
+          currentState = res.structuredContent;
+          lastStateMs = Date.now();
+          delete selectedAcctByMember[memberId];
+          showToast('Removed account tab');
+          render();
+        }
+      } catch {}
+    };
+  });
+
   document.querySelectorAll('[data-copy]').forEach((el) => {
     el.onclick = () => {
       const text = el.getAttribute('data-copy') || '';

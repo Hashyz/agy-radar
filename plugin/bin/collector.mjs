@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
 import dns from 'node:dns';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,6 +53,8 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     avatarColor: saved.avatarColor || '#8b5cf6',
     memberToken: saved.memberToken || '',
     lastModel: saved.lastModel || '',
+    maskedEmail: saved.maskedEmail || '',
+    accountKey: saved.accountKey || '',
     lastPushedAt: saved.lastPushedAt || 0,
   };
 }
@@ -112,6 +115,26 @@ export function formatModelName(raw) {
   return title;
 }
 
+export function maskEmail(rawEmail) {
+  if (!rawEmail || typeof rawEmail !== 'string' || !rawEmail.includes('@')) return '';
+  const clean = rawEmail.trim().toLowerCase();
+  const local = clean.split('@')[0] || '';
+  if (!local) return '';
+  if (local.length >= 6) {
+    return `${local.slice(0, 5)}***`;
+  }
+  if (local.length >= 3) {
+    return `${local.slice(0, Math.max(2, local.length - 2))}***`;
+  }
+  return `${local.charAt(0)}***`;
+}
+
+export function hashAccountKey(rawEmail) {
+  if (!rawEmail || typeof rawEmail !== 'string' || !rawEmail.includes('@')) return '';
+  const clean = rawEmail.trim().toLowerCase();
+  return 'acc_' + crypto.createHash('sha256').update(clean).digest('hex').slice(0, 16);
+}
+
 export async function collectLocalUsage() {
   const agyBin = findAgyBinary();
 
@@ -128,15 +151,43 @@ export async function collectLocalUsage() {
   }
 
   let creditsRes;
+  let detectedEmail = '';
+  const tmpLogPath = path.join(
+    os.tmpdir(),
+    `agy-radar-auth-${process.pid}-${Date.now()}.log`
+  );
   try {
-    const val = await execFileAsync(agyBin, ['-p', '/credits', '--output-format', 'json'], {
-      timeout: 20000,
-      windowsHide: true,
-    });
+    const val = await execFileAsync(
+      agyBin,
+      ['--log-file', tmpLogPath, '-p', '/credits', '--output-format', 'json'],
+      {
+        timeout: 20000,
+        windowsHide: true,
+      }
+    );
     creditsRes = { status: 'fulfilled', value: val };
   } catch (reason) {
     creditsRes = { status: 'rejected', reason };
+  } finally {
+    try {
+      if (fs.existsSync(tmpLogPath)) {
+        const logText = fs.readFileSync(tmpLogPath, 'utf8');
+        fs.unlinkSync(tmpLogPath);
+        const m =
+          logText.match(/authenticated successfully as ([^\s,]+)/i) ||
+          logText.match(/applyAuthResult:\s*email=([^\s,]+)/i);
+        if (m && m[1] && m[1].includes('@')) {
+          detectedEmail = m[1].trim();
+        }
+      }
+    } catch {
+      try { fs.unlinkSync(tmpLogPath); } catch {}
+    }
   }
+
+  // Mask immediately in memory — raw email is NEVER returned or uploaded
+  const maskedEmail = maskEmail(detectedEmail);
+  const accountKey = hashAccountKey(detectedEmail);
 
   let groups = [];
   let usageError = '';
@@ -182,6 +233,8 @@ export async function collectLocalUsage() {
     error: groups.length > 0 ? '' : usageError,
     groups,
     remainingCredits,
+    maskedEmail,
+    accountKey,
     collectedAt: Date.now(),
   };
 }
@@ -256,6 +309,9 @@ export async function collectAndPushUsage(options = {}) {
     };
   }
 
+  const effectiveMaskedEmail = local.maskedEmail || cfg.maskedEmail || '';
+  const effectiveAccountKey = local.accountKey || cfg.accountKey || '';
+
   let pushRes;
   try {
     pushRes = await httpJson(`${cfg.serverUrl}/api/usage/push`, {
@@ -264,6 +320,8 @@ export async function collectAndPushUsage(options = {}) {
       bodyObj: {
         lastModel: formattedModel,
         remainingCredits: local.remainingCredits,
+        maskedEmail: effectiveMaskedEmail,
+        accountKey: effectiveAccountKey,
         groups: local.groups,
       },
     });
@@ -287,6 +345,8 @@ export async function collectAndPushUsage(options = {}) {
   writeConfig(
     {
       lastModel: formattedModel,
+      maskedEmail: effectiveMaskedEmail,
+      accountKey: effectiveAccountKey,
       lastPushedAt: Date.now(),
       roomName: data.room?.name || cfg.roomName,
       inviteCode: data.room?.inviteCode || cfg.inviteCode,
