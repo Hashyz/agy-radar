@@ -241,7 +241,7 @@ export async function runScheduledResetChecks(env: Env): Promise<number> {
     .bind(now - 14 * 86400 * 1000)
     .run();
   await env.DB.prepare('DELETE FROM usage_snapshots WHERE recorded_at < ?')
-    .bind(now - 8 * 86400 * 1000)
+    .bind(now - 14 * 86400 * 1000)
     .run();
 
   return alertsSent;

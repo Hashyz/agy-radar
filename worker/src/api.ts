@@ -1037,11 +1037,11 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       list.push(a);
     }
 
-    const sevenDaysAgo = now - 7 * 86400 * 1000;
+    const historyCutoff = now - 14 * 86400 * 1000;
     const snapsRes = await env.DB.prepare(
       `SELECT * FROM usage_snapshots WHERE room_id = ? AND recorded_at >= ? ORDER BY recorded_at ASC`
     )
-      .bind(room.id, sevenDaysAgo)
+      .bind(room.id, historyCutoff)
       .all<SnapshotRow>();
 
     const snapsByMember = new Map<string, SnapshotRow[]>();
@@ -1105,18 +1105,42 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       }
 
       const memberSnaps = snapsByMember.get(m.id) || [];
-      // Downsample history to at most 140 points per member for fast rendering
-      const step = Math.max(1, Math.ceil(memberSnaps.length / 140));
-      const compactHistory = memberSnaps
-        .filter((_, idx) => idx % step === 0 || idx === memberSnaps.length - 1)
-        .map((s) => ({
-          t: s.recorded_at,
-          g5: s.gemini_5h !== null ? Math.round(s.gemini_5h * 1000) / 10 : null,
-          gw: s.gemini_weekly !== null ? Math.round(s.gemini_weekly * 1000) / 10 : null,
-          c5: s.claude_5h !== null ? Math.round(s.claude_5h * 1000) / 10 : null,
-          cw: s.claude_weekly !== null ? Math.round(s.claude_weekly * 1000) / 10 : null,
-          cr: s.remaining_credits,
-        }));
+      // Extrema & reset-jump preserving downsampler (up to 240 points per member)
+      let sampledSnaps = memberSnaps;
+      if (memberSnaps.length > 240) {
+        const mustKeep = new Set<number>([0, memberSnaps.length - 1]);
+        for (let idx = 1; idx < memberSnaps.length; idx++) {
+          const prev = memberSnaps[idx - 1];
+          const cur = memberSnaps[idx];
+          const g5Jump =
+            prev.gemini_5h !== null && cur.gemini_5h !== null && cur.gemini_5h - prev.gemini_5h >= 0.025;
+          const gwJump =
+            prev.gemini_weekly !== null && cur.gemini_weekly !== null && cur.gemini_weekly - prev.gemini_weekly >= 0.025;
+          const c5Jump =
+            prev.claude_5h !== null && cur.claude_5h !== null && cur.claude_5h - prev.claude_5h >= 0.025;
+          const longGap = cur.recorded_at - prev.recorded_at >= 35 * 60 * 1000;
+          if (g5Jump || gwJump || c5Jump || longGap) {
+            mustKeep.add(idx - 1);
+            mustKeep.add(idx);
+          }
+        }
+        const remainingBudget = Math.max(20, 240 - mustKeep.size);
+        const step = Math.max(1, Math.ceil(memberSnaps.length / remainingBudget));
+        for (let idx = 0; idx < memberSnaps.length; idx += step) {
+          mustKeep.add(idx);
+        }
+        sampledSnaps = Array.from(mustKeep)
+          .sort((a, b) => a - b)
+          .map((idx) => memberSnaps[idx]);
+      }
+      const compactHistory = sampledSnaps.map((s) => ({
+        t: s.recorded_at,
+        g5: s.gemini_5h !== null ? Math.round(s.gemini_5h * 1000) / 10 : null,
+        gw: s.gemini_weekly !== null ? Math.round(s.gemini_weekly * 1000) / 10 : null,
+        c5: s.claude_5h !== null ? Math.round(s.claude_5h * 1000) / 10 : null,
+        cw: s.claude_weekly !== null ? Math.round(s.claude_weekly * 1000) / 10 : null,
+        cr: s.remaining_credits,
+      }));
 
       const burnRate = computeBurnRate(
         memberSnaps,

@@ -11,6 +11,10 @@ let setupTab = 'join';
 let showInviteBox = false;
 let showHiddenCards = false;
 let sortMode = 'best5h'; // 'best5h' | 'recent'
+let sideChartMode = 'g5'; // 'g5' | 'gw' | 'vel'
+const sideMutedIds = new Set();
+const SIDE_PALETTE = ['#38bdf8', '#10b981', '#f59e0b', '#a78bfa', '#fb7185', '#e4e4e7'];
+let activeSidePlot = null;
 let openMenuMemberId = '';
 let renamingMemberId = '';
 let editingMyName = false;
@@ -118,20 +122,356 @@ function formatAgo(ts) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-function renderSparkline(history) {
-  const pts = (history || []).filter((p) => p.g5 !== null && p.g5 !== undefined);
-  if (pts.length < 2) return '';
-  const minT = pts[0].t;
-  const maxT = Math.max(pts[pts.length - 1].t, minT + 1);
-  const W = 68, H = 16;
-  const coords = pts.map((p) => {
-    const x = ((p.t - minT) / (maxT - minT)) * W;
-    const y = (1 - Math.max(0, Math.min(100, p.g5)) / 100) * (H - 3) + 1.5;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+function synthesizeSideNodes(rawPts, minT, nowT, liveVal) {
+  if (!rawPts || rawPts.length === 0) {
+    if (liveVal !== null && liveVal !== undefined) {
+      return [
+        { t: Math.max(minT, nowT - 60000), val: liveVal },
+        { t: nowT, val: liveVal },
+      ];
+    }
+    return [];
+  }
+  const sorted = [...rawPts].sort((a, b) => a.t - b.t);
+  const full = [{ t: sorted[0].t, val: sorted[0].val }];
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const A = sorted[i];
+    const B = sorted[i + 1];
+    const dt = B.t - A.t;
+    if (dt <= 0) continue;
+    const dv = B.val - A.val;
+    if (dv >= 2.5) {
+      full.push({ t: Math.max(A.t + 1, B.t - 500), val: A.val });
+      full.push({ t: B.t, val: B.val, isReset: true });
+    } else if (dt > 40 * 60 * 1000 && Math.abs(dv) > 0.35) {
+      full.push({ t: Math.max(A.t + 1000, B.t - 14 * 60 * 1000), val: A.val });
+      full.push({ t: B.t, val: B.val });
+    } else {
+      full.push({ t: B.t, val: B.val });
+    }
+  }
+  const last = full[full.length - 1];
+  if (liveVal !== null && liveVal !== undefined && nowT > last.t + 3000) {
+    if (liveVal - last.val >= 2.5) {
+      full.push({ t: Math.max(last.t + 1, nowT - 500), val: last.val });
+      full.push({ t: nowT, val: liveVal, isReset: true });
+    } else if (nowT - last.t > 25 * 60 * 1000 && Math.abs(liveVal - last.val) > 0.35) {
+      full.push({ t: Math.max(last.t + 1000, nowT - 8 * 60 * 1000), val: last.val });
+      full.push({ t: nowT, val: liveVal });
+    } else {
+      full.push({ t: nowT, val: liveVal });
+    }
+  }
+  const clipped = [];
+  for (let i = 0; i < full.length; i++) {
+    const cur = full[i];
+    const nxt = full[i + 1];
+    if (cur.t < minT && nxt && nxt.t >= minT) {
+      const r = (minT - cur.t) / Math.max(1, nxt.t - cur.t);
+      clipped.push({ t: minT, val: nxt.isReset ? cur.val : cur.val + (nxt.val - cur.val) * r });
+    } else if (cur.t >= minT && cur.t <= nowT) {
+      clipped.push(cur);
+    }
+  }
+  return clipped;
+}
+
+function buildSideMonotoneSpline(nodes, toX, toY, maxVal = 100) {
+  if (!nodes || nodes.length === 0) return null;
+  const pts = nodes.map((n) => {
+    const v = Math.max(0, Math.min(maxVal, n.val));
+    return { t: n.t, val: v, x: toX(n.t), y: toY(v), isReset: Boolean(n.isReset) };
   });
-  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-    <polyline fill="none" stroke="#71717a" stroke-width="1.4" points="${coords.join(' ')}" />
+  if (pts.length === 1) {
+    return { pts, lineD: `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`, areaD: '', evalAt: () => pts[0].val };
+  }
+  const n = pts.length;
+  const dx = new Array(n - 1);
+  const sec = new Array(n - 1);
+  const step = new Array(n - 1);
+  for (let i = 0; i < n - 1; i++) {
+    dx[i] = pts[i + 1].t - pts[i].t;
+    step[i] = pts[i + 1].isReset || dx[i] <= 1200 || Math.abs(pts[i + 1].x - pts[i].x) < 0.45;
+    sec[i] = step[i] ? 0 : (pts[i + 1].val - pts[i].val) / Math.max(1, dx[i]);
+  }
+  const m = new Array(n).fill(0);
+  m[0] = step[0] ? 0 : sec[0];
+  m[n - 1] = step[n - 2] ? 0 : sec[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    m[i] = step[i - 1] || step[i] || sec[i - 1] * sec[i] <= 0 ? 0 : (sec[i - 1] + sec[i]) * 0.5;
+  }
+  for (let i = 0; i < n - 1; i++) {
+    if (step[i] || sec[i] === 0) {
+      m[i] = 0;
+      m[i + 1] = 0;
+    } else {
+      const a = m[i] / sec[i];
+      const b = m[i + 1] / sec[i];
+      const h = Math.hypot(a, b);
+      if (h > 3) {
+        const tau = 3 / h;
+        m[i] = tau * a * sec[i];
+        m[i + 1] = tau * b * sec[i];
+      }
+    }
+  }
+  const scaleX = (pts[n - 1].x - pts[0].x) / Math.max(1, pts[n - 1].t - pts[0].t);
+  const scaleY = (toY(maxVal) - toY(0)) / Math.max(1e-6, maxVal);
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    if (step[i]) {
+      d += ` L ${p1.x.toFixed(1)} ${p0.y.toFixed(1)} L ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    } else {
+      const m0s = scaleX !== 0 ? (m[i] * scaleY) / scaleX : 0;
+      const m1s = scaleX !== 0 ? (m[i + 1] * scaleY) / scaleX : 0;
+      const dxs = p1.x - p0.x;
+      d += ` C ${(p0.x + dxs / 3).toFixed(1)} ${(p0.y + (m0s * dxs) / 3).toFixed(1)}, ${(p1.x - dxs / 3).toFixed(1)} ${(p1.y - (m1s * dxs) / 3).toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+  }
+  const baseY = toY(0).toFixed(1);
+  const areaD = `${d} L ${pts[n - 1].x.toFixed(1)} ${baseY} L ${pts[0].x.toFixed(1)} ${baseY} Z`;
+  function evalAt(t) {
+    if (t <= pts[0].t) return pts[0].val;
+    if (t >= pts[n - 1].t) return pts[n - 1].val;
+    let lo = 0, hi = n - 2;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (t < pts[mid].t) hi = mid - 1;
+      else if (t > pts[mid + 1].t) lo = mid + 1;
+      else { lo = mid; break; }
+    }
+    const idx = Math.max(0, Math.min(n - 2, lo));
+    if (step[idx]) return t < pts[idx + 1].t ? pts[idx].val : pts[idx + 1].val;
+    const h = Math.max(1, dx[idx]);
+    const s = Math.max(0, Math.min(1, (t - pts[idx].t) / h));
+    const s2 = s * s, s3 = s2 * s;
+    const v =
+      (2 * s3 - 3 * s2 + 1) * pts[idx].val +
+      (s3 - 2 * s2 + s) * h * m[idx] +
+      (-2 * s3 + 3 * s2) * pts[idx + 1].val +
+      (s3 - s2) * h * m[idx + 1];
+    return Math.max(0, Math.min(maxVal, v));
+  }
+  return { pts, lineD: d, areaD, evalAt };
+}
+
+function getSideLivePct(m, metric, elapsedSec) {
+  if (!m?.hasSynced) return null;
+  const sel = (Array.isArray(m.accounts) && m.accounts[0]) || null;
+  const s = sel?.summary || m.summary || {};
+  const f = metric === 'gw' ? s.geminiWeekly : s.gemini5h;
+  const origR = (metric === 'gw' ? s.geminiWeeklyResetSec : s.gemini5hResetSec) || 0;
+  if (f === null || f === undefined) return null;
+  const rem = Math.max(0, origR - elapsedSec);
+  if (origR > 0 && rem === 0) return 100;
+  return Math.max(0, Math.min(100, f * 100));
+}
+
+function renderSparkline(m, elapsedSec) {
+  if (!m?.hasSynced) return '';
+  const nowT = Date.now();
+  const raw = (m.history || [])
+    .filter((p) => p.t >= nowT - 86400000 && p.g5 !== null && p.g5 !== undefined)
+    .map((p) => ({ t: p.t, val: Number(p.g5) }));
+  const live = getSideLivePct(m, 'g5', elapsedSec);
+  if (raw.length === 0 && live === null) return '';
+  const minT = raw.length > 0 ? Math.min(raw[0].t, nowT - 15 * 60000) : nowT - 3600000;
+  const nodes = synthesizeSideNodes(raw, minT, nowT, live);
+  if (nodes.length < 2) return '';
+  const W = 74, H = 19, pad = 2;
+  const toX = (t) => pad + ((t - minT) / Math.max(1, nowT - minT)) * (W - pad * 2);
+  const toY = (v) => pad + (1 - v / 100) * (H - pad * 2);
+  const sp = buildSideMonotoneSpline(nodes, toX, toY, 100);
+  if (!sp) return '';
+  const lastPt = sp.pts[sp.pts.length - 1];
+  const minV = Math.round(Math.min(...nodes.map((n) => n.val)));
+  const nowV = Math.round(lastPt.val);
+  const col = nowV < 15 ? '#ef4444' : nowV < 40 ? '#f59e0b' : '#10b981';
+  const gid = `spGrad_${String(m.id || '').replace(/[^a-zA-Z0-9]/g, '')}`;
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block;overflow:visible;" title="24h Gemini 5h · Min ${minV}% → Now ${nowV}%">
+    <defs>
+      <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${col}" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="${col}" stop-opacity="0.0"/>
+      </linearGradient>
+    </defs>
+    ${sp.areaD ? `<path d="${sp.areaD}" fill="url(#${gid})" />` : ''}
+    <path d="${sp.lineD}" fill="none" stroke="${col}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    <circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="1.9" fill="${col}" />
   </svg>`;
+}
+
+function renderSideTelemetryCard(visibleMembers, elapsedSec) {
+  const synced = visibleMembers.filter((m) => m.hasSynced);
+  if (synced.length === 0) {
+    activeSidePlot = null;
+    return '';
+  }
+  const nowT = Date.now();
+  const winFloor = nowT - 86400000;
+  const metricKey = sideChartMode === 'gw' ? 'gw' : 'g5';
+  let firstT = Infinity;
+
+  const metas = synced.map((m, i) => {
+    const stroke = SIDE_PALETTE[i % SIDE_PALETTE.length];
+    const pts = (m.history || [])
+      .filter((p) => p.t >= winFloor && p[metricKey] !== null && p[metricKey] !== undefined)
+      .map((p) => ({ t: p.t, val: Number(p[metricKey]) }))
+      .sort((a, b) => a.t - b.t);
+    if (pts.length > 0 && pts[0].t < firstT) firstT = pts[0].t;
+    const liveVal = getSideLivePct(m, metricKey, elapsedSec);
+    return { id: m.id, name: m.displayName, stroke, pts, liveVal, muted: sideMutedIds.has(m.id) };
+  });
+
+  const minT = Number.isFinite(firstT)
+    ? Math.max(winFloor, firstT - Math.max(15 * 60000, (nowT - firstT) * 0.04))
+    : nowT - 3600000;
+  const span = Math.max(60000, nowT - minT);
+  const W = 320, H = 114, padL = 28, padR = 8, padT = 8, padB = 18;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const toX = (t) => padL + ((t - minT) / span) * plotW;
+
+  let defs = '';
+  let grid = '';
+  let body = '';
+  const evalSeries = [];
+
+  // X ticks (3 clean clock ticks + Now)
+  [0.25, 0.55].forEach((f) => {
+    const t = minT + span * f;
+    const x = toX(t).toFixed(1);
+    const lbl = new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+    grid += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="#16161b" stroke-width="1" />`;
+    grid += `<text x="${x}" y="${H - 3}" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="8.5" text-anchor="middle">${escapeHtml(lbl)}</text>`;
+  });
+  grid += `<text x="${W - padR}" y="${H - 3}" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="8.5" text-anchor="end">Now</text>`;
+
+  const activeMetas = metas.filter((s) => !s.muted);
+
+  if (sideChartMode === 'vel') {
+    const bucketCount = 18;
+    const bucketMs = span / bucketCount;
+    const buckets = Array.from({ length: bucketCount }, (_, k) => ({
+      sT: minT + k * bucketMs,
+      eT: minT + (k + 1) * bucketMs,
+      rates: {},
+      tot: 0,
+    }));
+    let peak = 5;
+    activeMetas.forEach((s) => {
+      const pts = [...s.pts];
+      if (s.liveVal !== null && pts.length > 0 && nowT > pts[pts.length - 1].t) pts.push({ t: nowT, val: s.liveVal });
+      for (let i = 1; i < pts.length; i++) {
+        const burned = pts[i - 1].val - pts[i].val;
+        if (burned <= 0.05) continue;
+        const effS = Math.max(pts[i - 1].t, pts[i].t - 20 * 60000);
+        const dur = Math.max(60000, pts[i].t - effS);
+        buckets.forEach((b) => {
+          const ov = Math.min(b.eT, pts[i].t) - Math.max(b.sT, effS);
+          if (ov > 0) b.rates[s.id] = (b.rates[s.id] || 0) + burned * (ov / dur);
+        });
+      }
+    });
+    const bHrs = Math.max(0.08, bucketMs / 3600000);
+    buckets.forEach((b) => {
+      let tot = 0;
+      activeMetas.forEach((s) => {
+        b.rates[s.id] = (b.rates[s.id] || 0) / bHrs;
+        tot += b.rates[s.id];
+      });
+      b.tot = tot;
+      if (tot > peak) peak = tot;
+    });
+    const maxVel = Math.ceil((peak * 1.15) / 5) * 5;
+    const toY = (v) => padT + (1 - Math.max(0, Math.min(maxVel, v)) / maxVel) * plotH;
+    [0, Math.round(maxVel * 0.5), maxVel].forEach((yv) => {
+      const y = toY(yv).toFixed(1);
+      grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1c1c21" stroke-width="1" />`;
+      grid += `<text x="${padL - 4}" y="${Number(y) + 3}" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="8.5" text-anchor="end">${yv}</text>`;
+    });
+    buckets.forEach((b) => {
+      const x0 = toX(b.sT) + 0.8;
+      const bw = Math.max(2, toX(b.eT) - 0.8 - x0);
+      let st = 0;
+      activeMetas.forEach((s) => {
+        const r = b.rates[s.id] || 0;
+        if (r <= 0.05) return;
+        const yT = toY(st + r);
+        const yB = toY(st);
+        body += `<rect x="${x0.toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, yB - yT).toFixed(1)}" rx="1" fill="${s.stroke}" fill-opacity="0.85" />`;
+        st += r;
+      });
+    });
+    activeMetas.forEach((s) => {
+      evalSeries.push({
+        name: s.name,
+        stroke: s.stroke,
+        unit: '%/h',
+        toY,
+        evalAt: (t) => {
+          const bk = buckets.find((b) => t >= b.sT && t <= b.eT);
+          return bk ? bk.rates[s.id] || 0 : 0;
+        },
+      });
+    });
+  } else {
+    const toY = (v) => padT + (1 - Math.max(0, Math.min(100, v)) / 100) * plotH;
+    [0, 50, 100].forEach((yv) => {
+      const y = toY(yv).toFixed(1);
+      grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1c1c21" stroke-width="1" />`;
+      grid += `<text x="${padL - 4}" y="${Number(y) + 3}" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="8.5" text-anchor="end">${yv}%</text>`;
+    });
+    const ty = toY(15).toFixed(1);
+    grid += `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="rgba(239,68,68,0.34)" stroke-width="1" stroke-dasharray="3 2" />`;
+
+    activeMetas.forEach((s, idx) => {
+      const nodes = synthesizeSideNodes(s.pts, minT, nowT, s.liveVal);
+      if (nodes.length === 0) return;
+      const sp = buildSideMonotoneSpline(nodes, toX, toY, 100);
+      if (!sp) return;
+      const gid = `sideMainGrad_${idx}`;
+      defs += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.stroke}" stop-opacity="0.20"/><stop offset="100%" stop-color="${s.stroke}" stop-opacity="0"/></linearGradient>`;
+      if (sp.pts.length > 1 && sp.areaD) body += `<path d="${sp.areaD}" fill="url(#${gid})" />`;
+      body += `<path d="${sp.lineD}" fill="none" stroke="${s.stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`;
+      const endPt = sp.pts[sp.pts.length - 1];
+      body += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="2.3" fill="${s.stroke}" />`;
+      evalSeries.push({ name: s.name, stroke: s.stroke, unit: '%', toY, evalAt: sp.evalAt });
+    });
+  }
+
+  activeSidePlot = { W, H, padL, padR, padT, plotW, plotH, minT, span, series: evalSeries };
+
+  const legHtml = metas
+    .map(
+      (s) => `<span class="sp-leg-pill ${s.muted ? 'muted' : ''}" data-side-leg="${escapeHtml(s.id)}">
+        <span style="width:7px;height:2.5px;border-radius:1px;background:${s.stroke};"></span>
+        <span>${escapeHtml(s.name)}</span>
+        ${s.liveVal !== null && sideChartMode !== 'vel' ? `<span class="mono" style="color:var(--fg-muted);">${Math.round(s.liveVal)}%</span>` : ''}
+      </span>`
+    )
+    .join('');
+
+  return `<div class="card spotlight-box">
+    <div class="sp-chart-head">
+      <span class="sp-chart-title">24h Telemetry</span>
+      <div class="seg-group">
+        <button class="seg-btn ${sideChartMode === 'g5' ? 'active' : ''}" data-side-cm="g5">5h</button>
+        <button class="seg-btn ${sideChartMode === 'gw' ? 'active' : ''}" data-side-cm="gw">Wk</button>
+        <button class="seg-btn ${sideChartMode === 'vel' ? 'active' : ''}" data-side-cm="vel">%/h</button>
+      </div>
+    </div>
+    <div class="sp-leg">${legHtml}</div>
+    <div class="sp-readout" id="spChartReadout"><span>Hover plot to scrub exact values</span></div>
+    <svg id="spTelemetrySvg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;cursor:crosshair;touch-action:none;">
+      <defs>${defs}</defs>
+      ${grid}
+      ${body}
+      <g id="spScrubGroup" style="display:none;pointer-events:none;"></g>
+    </svg>
+  </div>`;
 }
 
 function renderLocalPreviewCard(localPreview) {
@@ -473,7 +813,7 @@ function render() {
       <div class="foot">
         <span>${escapeHtml(m.burnRate?.paceNote || 'Idle')}</span>
         <span style="display:inline-flex; align-items:center; gap:8px;">
-          ${renderSparkline(m.history)}
+          ${renderSparkline(m, elapsedSec)}
           <span style="${dispCredits > 0 ? 'color:var(--fg-secondary);' : ''}">${dispCredits} cr</span>
         </span>
       </div>
@@ -536,6 +876,7 @@ function render() {
     ${miniRibbonHtml}
     ${cardsHtml || (hiddenMembers.length === 0 ? renderLocalPreviewCard(currentState.localPreview) : '')}
     ${hiddenSectionHtml}
+    ${renderSideTelemetryCard(visibleMembers, elapsedSec)}
   `;
   bindEvents();
   updateSpotlights();
@@ -589,6 +930,63 @@ function bindEvents() {
       render();
     };
   });
+
+  document.querySelectorAll('[data-side-cm]').forEach((btn) => {
+    btn.onclick = () => {
+      sideChartMode = btn.getAttribute('data-side-cm') || 'g5';
+      render();
+    };
+  });
+
+  const allSideIds = Array.from(document.querySelectorAll('[data-side-leg]')).map((el) =>
+    el.getAttribute('data-side-leg')
+  );
+  document.querySelectorAll('[data-side-leg]').forEach((pill) => {
+    pill.onclick = () => {
+      const id = pill.getAttribute('data-side-leg') || '';
+      if (!id) return;
+      if (sideMutedIds.has(id)) {
+        sideMutedIds.delete(id);
+      } else {
+        const visCount = allSideIds.filter((x) => !sideMutedIds.has(x)).length;
+        if (visCount <= 1) sideMutedIds.clear();
+        else sideMutedIds.add(id);
+      }
+      render();
+    };
+  });
+
+  const spSvg = document.getElementById('spTelemetrySvg');
+  const spScrub = document.getElementById('spScrubGroup');
+  const spReadout = document.getElementById('spChartReadout');
+  if (spSvg && spScrub && spReadout && activeSidePlot) {
+    spSvg.onpointermove = (ev) => {
+      if (!activeSidePlot || activeSidePlot.series.length === 0) return;
+      const rect = spSvg.getBoundingClientRect();
+      const rawX = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * activeSidePlot.W;
+      const cx = Math.max(activeSidePlot.padL, Math.min(activeSidePlot.W - activeSidePlot.padR, rawX));
+      const hoverT = activeSidePlot.minT + ((cx - activeSidePlot.padL) / activeSidePlot.plotW) * activeSidePlot.span;
+      let ov = `<line x1="${cx.toFixed(1)}" y1="${activeSidePlot.padT}" x2="${cx.toFixed(1)}" y2="${activeSidePlot.padT + activeSidePlot.plotH}" stroke="#71717a" stroke-width="1" stroke-dasharray="2 2" />`;
+      const parts = [];
+      activeSidePlot.series.forEach((s) => {
+        const v = s.evalAt(hoverT);
+        if (sideChartMode !== 'vel') {
+          ov += `<circle cx="${cx.toFixed(1)}" cy="${s.toY(v).toFixed(1)}" r="3" fill="#09090b" stroke="${s.stroke}" stroke-width="1.6" />`;
+        }
+        parts.push(
+          `<span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:5px;height:5px;border-radius:50%;background:${s.stroke};"></span><b style="color:var(--fg);">${v.toFixed(1)}${s.unit}</b></span>`
+        );
+      });
+      spScrub.innerHTML = ov;
+      spScrub.style.display = 'block';
+      const tStr = new Date(hoverT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      spReadout.innerHTML = `<span>${escapeHtml(tStr)}</span><span style="display:inline-flex;gap:8px;">${parts.join('')}</span>`;
+    };
+    spSvg.onpointerleave = () => {
+      spScrub.style.display = 'none';
+      spReadout.innerHTML = `<span>Hover plot to scrub exact values</span>`;
+    };
+  }
 
   document.querySelectorAll('[data-cycle-plan]').forEach((el) => {
     el.onclick = async (ev) => {

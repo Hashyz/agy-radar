@@ -816,85 +816,191 @@ export function handleDashboardHtml(): Response {
       background: rgba(24, 24, 27, 0.7);
     }
 
-    /* Interactive Telemetry Chart Panel */
+    /* Interactive Observability Telemetry Chart Suite */
     .chart-panel {
       border-radius: 8px;
-      padding: 16px 18px;
+      padding: 16px 18px 14px;
     }
     .chart-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .chart-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .chart-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .chart-sub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
       flex-wrap: wrap;
       margin-bottom: 12px;
-    }
-    .chart-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--fg);
-    }
-    .chart-sub {
       font-size: 11.5px;
       color: var(--fg-subtle);
     }
-    .chart-controls { display: flex; gap: 6px; flex-wrap: wrap; }
-    .chart-select {
-      height: 26px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      color: var(--fg-secondary);
-      border-radius: 5px;
-      padding: 0 8px;
-      font-size: 11.5px;
-      outline: none;
-    }
-    .legend {
-      display: flex;
-      gap: 14px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-      font-size: 11.5px;
+    .chart-kpi-strip {
+      font-family: var(--font-mono);
+      font-size: 11px;
       color: var(--fg-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
     }
-    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
-    .legend-line { width: 10px; height: 2px; border-radius: 1px; }
+    .pill-toggle {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--fg-muted);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .pill-toggle:hover {
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+    .pill-toggle.active {
+      border-color: rgba(16, 185, 129, 0.42);
+      background: rgba(16, 185, 129, 0.08);
+      color: #d1fae5;
+    }
+    .pill-toggle.zoom-reset {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.1);
+      color: #bae6fd;
+    }
+
+    .obs-legend {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .obs-leg-card {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: rgba(9, 9, 11, 0.65);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+      color: var(--fg-secondary);
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.14s, background 0.14s, opacity 0.14s;
+    }
+    .obs-leg-card:hover {
+      border-color: var(--border-strong);
+      background: rgba(24, 24, 27, 0.85);
+    }
+    .obs-leg-card.muted {
+      opacity: 0.38;
+    }
+    .obs-leg-card.muted .obs-leg-name {
+      text-decoration: line-through;
+    }
+    .obs-leg-swatch {
+      width: 10px;
+      height: 3px;
+      border-radius: 1.5px;
+      flex-shrink: 0;
+    }
+    .obs-leg-name {
+      font-weight: 600;
+      color: var(--fg);
+    }
+    .obs-leg-stats {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--fg-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .obs-leg-stats b {
+      color: var(--fg-secondary);
+      font-weight: 600;
+    }
 
     .chart-stage {
       position: relative;
       user-select: none;
+      touch-action: none;
     }
     .chart-tooltip {
       position: absolute;
-      top: 8px;
+      top: 10px;
       left: 0;
-      background: rgba(17, 17, 20, 0.92);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      background: rgba(14, 14, 17, 0.95);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
       border: 1px solid var(--border-strong);
       border-radius: 6px;
-      padding: 7px 10px;
+      padding: 8px 11px;
       font-size: 11px;
       pointer-events: none;
       display: none;
       z-index: 20;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
-      min-width: 148px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72);
+      min-width: 186px;
     }
     .tt-time {
       font-family: var(--font-mono);
       font-size: 10px;
-      color: var(--fg-subtle);
-      margin-bottom: 4px;
+      color: var(--fg-muted);
+      margin-bottom: 5px;
       border-bottom: 1px solid var(--border-subtle);
-      padding-bottom: 3px;
+      padding-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tt-badge {
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
     }
     .tt-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      margin-top: 2px;
+      gap: 12px;
+      margin-top: 3px;
+    }
+    .tt-delta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-subtle);
+    }
+    .spark-cell {
+      width: 96px;
+      padding-top: 6px !important;
+      padding-bottom: 6px !important;
     }
 
     /* Modals */
@@ -1088,24 +1194,39 @@ export function handleDashboardHtml(): Response {
 
       <div class="chart-panel spotlight-box">
         <div class="chart-head">
-          <div>
-            <div class="chart-title">Quota History</div>
-            <div class="chart-sub">Hover anywhere on the graph to scrub exact multi-account telemetry</div>
+          <div class="chart-head-left">
+            <div class="seg-group" role="tablist" aria-label="Telemetry Plot Mode">
+              <button class="seg-btn active" id="cmBtnHeadroom" onclick="setChartMode('headroom')">Headroom (%)</button>
+              <button class="seg-btn" id="cmBtnCapacity" onclick="setChartMode('capacity')">Squad Capacity</button>
+              <button class="seg-btn" id="cmBtnVelocity" onclick="setChartMode('velocity')">Burn Velocity</button>
+            </div>
           </div>
           <div class="chart-controls">
-            <select id="chartMetric" class="chart-select" onchange="renderChart()">
-              <option value="g5">Gemini 5h (%)</option>
-              <option value="gw">Gemini Weekly (%)</option>
-              <option value="c5">Claude / GPT 5h (%)</option>
-              <option value="cw">Claude / GPT Weekly (%)</option>
-            </select>
-            <select id="chartRange" class="chart-select" onchange="renderChart()">
-              <option value="86400000">24h</option>
-              <option value="604800000" selected>7d</option>
-            </select>
+            <button class="pill-toggle zoom-reset" id="btnResetZoom" style="display:none;" onclick="resetChartZoom()">Reset Zoom</button>
+            <button class="pill-toggle active" id="btnForecastToggle" onclick="toggleChartForecast()" title="Project upcoming quota window resets">
+              <span class="status-dot online" id="forecastDot" style="width:5px;height:5px;box-shadow:none;"></span>
+              <span>Forecast</span>
+            </button>
+            <div class="seg-group" id="chartMetricGroup">
+              <button class="seg-btn active" data-metric="g5" onclick="setChartMetric('g5')">Gemini 5h</button>
+              <button class="seg-btn" data-metric="gw" onclick="setChartMetric('gw')">Weekly</button>
+              <button class="seg-btn" data-metric="c5" onclick="setChartMetric('c5')">Claude 5h</button>
+              <button class="seg-btn" data-metric="cw" onclick="setChartMetric('cw')">Claude Wk</button>
+              <button class="seg-btn" data-metric="cr" id="cmMetricCr" onclick="setChartMetric('cr')">Credits</button>
+            </div>
+            <div class="seg-group" id="chartRangeGroup">
+              <button class="seg-btn" data-range="6h" onclick="setChartRange('6h')">6h</button>
+              <button class="seg-btn active" data-range="24h" onclick="setChartRange('24h')">24h</button>
+              <button class="seg-btn" data-range="7d" onclick="setChartRange('7d')">7d</button>
+              <button class="seg-btn" data-range="all" onclick="setChartRange('all')">All</button>
+            </div>
           </div>
         </div>
-        <div class="legend" id="chartLegend"></div>
+        <div class="chart-sub-row">
+          <span id="chartSubText">Telemetry-accurate step/monotone curves · Drag across plot to zoom</span>
+          <span class="chart-kpi-strip" id="chartSummaryKpi"></span>
+        </div>
+        <div class="obs-legend" id="chartLegend"></div>
         <div class="chart-stage" id="chartStage">
           <div id="chartContainer"></div>
           <div class="chart-tooltip" id="chartTooltip"></div>
@@ -1224,9 +1345,16 @@ export function handleDashboardHtml(): Response {
     const pulseWaves = [];
     let activeChartSeries = [];
     let activeChartGeom = null;
+    let chartMode = localStorage.getItem('agy_chart_mode') || 'headroom';
+    let chartMetric = localStorage.getItem('agy_chart_metric') || 'g5';
+    let chartRangeKey = localStorage.getItem('agy_chart_range') || '24h';
+    let chartForecastOn = localStorage.getItem('agy_chart_forecast') !== '0';
+    let chartZoom = null;
+    const hiddenChartIds = new Set();
+    let hoveredSeriesId = '';
 
     const alertedBrowserKeys = new Set();
-    const CHART_PALETTE = ['#fafafa', '#10b981', '#38bdf8', '#f59e0b', '#a78bfa', '#f472b6'];
+    const CHART_PALETTE = ['#38bdf8', '#10b981', '#f59e0b', '#a78bfa', '#fb7185', '#e4e4e7'];
 
     /* 1. Interactive Dot-Matrix Radar Canvas + Spotlight + 3D Tilt Physics */
     (function initInteractiveEngine() {
@@ -2220,6 +2348,7 @@ export function handleDashboardHtml(): Response {
             miniBarCell(s.gemini5h, s.gemini5hResetSec) +
             miniBarCell(s.geminiWeekly, s.geminiWeeklyResetSec) +
             miniBarCell(s.claude5h, s.claude5hResetSec) +
+            '<td class="spark-cell">' + renderTableSparkline(m, elapsedSec) + '</td>' +
             '<td class="mono" style="font-size:11.5px;color:var(--fg-muted);">' + escapeHtml(m.burnRate ? m.burnRate.paceNote : 'Idle') + '</td>' +
             '<td style="text-align:right;">' + buildOverflowMenu(m, inHiddenTray) + '</td>' +
           '</tr>';
@@ -2234,6 +2363,7 @@ export function handleDashboardHtml(): Response {
               '<th>Gemini 5h</th>' +
               '<th>Gemini Weekly</th>' +
               '<th>Claude / GPT 5h</th>' +
+              '<th>24h Trend</th>' +
               '<th>Runway</th>' +
               '<th></th>' +
             '</tr></thead>' +
@@ -2266,133 +2396,1121 @@ export function handleDashboardHtml(): Response {
       window.updateSpotlightCoordinates();
     }
 
-    /* Interactive Multi-Series Chart + Hover Crosshair Scrubber */
-    function renderChart() {
-      if (!roomData) return;
-      const metric = document.getElementById('chartMetric').value;
-      const rangeMs = Number(document.getElementById('chartRange').value || 604800000);
-      const now = Date.now();
-      const minT = now - rangeMs;
-      const members = (roomData.members || []).filter(m => !m.effectiveHidden);
+    /* 2. Enterprise Observability Telemetry Plot Suite (Headroom · Squad Capacity · Burn Velocity + Sparklines) */
+    const RANGE_MS_MAP = {
+      '6h': 6 * 3600 * 1000,
+      '24h': 24 * 3600 * 1000,
+      '7d': 7 * 86400 * 1000,
+      'all': 14 * 86400 * 1000
+    };
 
-      const legendHtml = members.map((m, i) => {
-        const stroke = CHART_PALETTE[i % CHART_PALETTE.length];
-        return '<span class="legend-item"><span class="legend-line" style="background:' + stroke + '"></span>' +
-          escapeHtml(m.displayName) + '</span>';
-      }).join('');
-      document.getElementById('chartLegend').innerHTML = legendHtml;
+    function setChartMode(mode) {
+      chartMode = mode;
+      localStorage.setItem('agy_chart_mode', mode);
+      if (mode !== 'headroom' && chartMetric === 'cr') {
+        chartMetric = 'g5';
+        localStorage.setItem('agy_chart_metric', 'g5');
+      }
+      renderChart();
+    }
 
-      const W = 920, H = 190, padL = 38, padR = 12, padT = 12, padB = 24;
-      const plotW = W - padL - padR;
-      const plotH = H - padT - padB;
-      activeChartGeom = { W, H, padL, padR, padT, padB, plotW, plotH, minT, rangeMs };
-      activeChartSeries = [];
+    function setChartMetric(metric) {
+      chartMetric = metric;
+      localStorage.setItem('agy_chart_metric', metric);
+      renderChart();
+    }
 
-      let paths = '';
-      let totalPoints = 0;
+    function setChartRange(rk) {
+      chartRangeKey = rk;
+      chartZoom = null;
+      localStorage.setItem('agy_chart_range', rk);
+      renderChart();
+    }
 
-      members.forEach((m, i) => {
-        const stroke = CHART_PALETTE[i % CHART_PALETTE.length];
-        const pts = (m.history || []).filter(p => p.t >= minT && p[metric] !== null && p[metric] !== undefined);
-        if (pts.length === 0) return;
-        totalPoints += pts.length;
-        const mapped = pts.map(p => {
-          const val = Math.max(0, Math.min(100, p[metric]));
-          const x = padL + ((p.t - minT) / rangeMs) * plotW;
-          const y = padT + (1 - val / 100) * plotH;
-          return { t: p.t, val, x, y };
-        });
-        activeChartSeries.push({ name: m.displayName, stroke, pts: mapped });
+    function toggleChartForecast() {
+      chartForecastOn = !chartForecastOn;
+      localStorage.setItem('agy_chart_forecast', chartForecastOn ? '1' : '0');
+      renderChart();
+    }
 
-        const coords = mapped.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1));
-        if (coords.length === 1) {
-          paths += '<circle cx="' + mapped[0].x.toFixed(1) + '" cy="' + mapped[0].y.toFixed(1) + '" r="3" fill="' + stroke + '" />';
+    function resetChartZoom() {
+      chartZoom = null;
+      renderChart();
+    }
+
+    function toggleLegendSeries(ev, id, allIds) {
+      if (ev && (ev.altKey || ev.metaKey)) {
+        soloLegendSeries(id, allIds);
+        return;
+      }
+      if (hiddenChartIds.has(id)) {
+        hiddenChartIds.delete(id);
+      } else {
+        const visibleCount = allIds.filter(x => !hiddenChartIds.has(x)).length;
+        if (visibleCount <= 1) {
+          hiddenChartIds.clear();
         } else {
-          // Subtle gradient area fill under active curve
-          const areaCoords = mapped[0].x.toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' ' +
-            coords.join(' ') + ' ' +
-            mapped[mapped.length - 1].x.toFixed(1) + ',' + (padT + plotH).toFixed(1);
-          paths += '<polygon points="' + areaCoords + '" fill="' + stroke + '" fill-opacity="0.045" />';
-          paths += '<polyline fill="none" stroke="' + stroke + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="' + coords.join(' ') + '" />';
-          const last = mapped[mapped.length - 1];
-          paths += '<circle cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="3" fill="' + stroke + '" />';
+          hiddenChartIds.add(id);
+        }
+      }
+      renderChart();
+    }
+
+    function soloLegendSeries(id, allIds) {
+      const onlyThisVisible = !hiddenChartIds.has(id) && allIds.filter(x => !hiddenChartIds.has(x)).length === 1;
+      hiddenChartIds.clear();
+      if (!onlyThisVisible) {
+        allIds.forEach(x => { if (x !== id) hiddenChartIds.add(x); });
+      }
+      renderChart();
+    }
+
+    function setChartHoverSeries(id) {
+      hoveredSeriesId = id || '';
+      const groups = document.querySelectorAll('#telemetrySvg [data-series-id]');
+      groups.forEach((g) => {
+        const gid = g.getAttribute('data-series-id');
+        if (!hoveredSeriesId) {
+          g.style.opacity = '1';
+        } else {
+          g.style.opacity = gid === hoveredSeriesId ? '1' : '0.18';
         }
       });
+    }
+
+    function getMemberLiveMetric(m, metric, elapsedSec) {
+      if (!m || !m.hasSynced) return { val: null, resetSec: 0 };
+      const sel = (m.accounts && m.accounts[0]) || null;
+      const s = sel ? (sel.summary || m.summary || {}) : (m.summary || {});
+      if (metric === 'cr') {
+        const cr = sel ? (sel.remainingCredits ?? m.remainingCredits ?? 0) : (m.remainingCredits ?? 0);
+        return { val: cr, resetSec: 0 };
+      }
+      const map = {
+        g5: { f: s.gemini5h, r: s.gemini5hResetSec },
+        gw: { f: s.geminiWeekly, r: s.geminiWeeklyResetSec },
+        c5: { f: s.claude5h, r: s.claude5hResetSec },
+        cw: { f: s.claudeWeekly, r: s.claudeWeeklyResetSec }
+      };
+      const entry = map[metric];
+      if (!entry || entry.f === null || entry.f === undefined) return { val: null, resetSec: 0 };
+      const origR = entry.r || 0;
+      const remR = Math.max(0, origR - elapsedSec);
+      const justReset = origR > 0 && remR === 0;
+      return {
+        val: justReset ? 100 : Math.max(0, Math.min(100, entry.f * 100)),
+        resetSec: remR
+      };
+    }
+
+    /* Synthesize telemetry-accurate nodes: hold flat while idle, vertical jump on window resets, smooth burn while active */
+    function synthesizeTelemetryNodes(rawPts, minT, maxT, nowT, liveVal, isCredits) {
+      if (!rawPts || rawPts.length === 0) {
+        if (liveVal !== null && liveVal !== undefined && nowT >= minT) {
+          return { nodes: [{ t: Math.max(minT, nowT - 60000), val: liveVal }, { t: Math.min(maxT, nowT), val: liveVal }], resets: [] };
+        }
+        return { nodes: [], resets: [] };
+      }
+      const sorted = [...rawPts].sort((a, b) => a.t - b.t);
+      const fullNodes = [];
+      const resets = [];
+
+      fullNodes.push({ t: sorted[0].t, val: sorted[0].val });
+
+      for (let i = 0; i < sorted.length - 1; i++) {
+        const A = sorted[i];
+        const B = sorted[i + 1];
+        const dt = B.t - A.t;
+        if (dt <= 0) continue;
+        const dv = B.val - A.val;
+
+        if (!isCredits && dv >= 2.5) {
+          // Quota window reset jump: hold flat at A.val until reset moment, then step vertically
+          const preT = Math.max(A.t + 1, B.t - 500);
+          fullNodes.push({ t: preT, val: A.val, stepHold: true });
+          fullNodes.push({ t: B.t, val: B.val, isReset: true });
+          resets.push({ t: B.t, val: B.val, fromVal: A.val });
+        } else if (dt > 40 * 60 * 1000 && Math.abs(dv) > 0.35) {
+          // Idle period > 40m before active prompting resumed: hold flat until 14m before B.t
+          const holdEnd = Math.max(A.t + 1000, B.t - 14 * 60 * 1000);
+          fullNodes.push({ t: holdEnd, val: A.val });
+          fullNodes.push({ t: B.t, val: B.val });
+        } else {
+          fullNodes.push({ t: B.t, val: B.val });
+        }
+      }
+
+      const last = fullNodes[fullNodes.length - 1];
+      const liveEndT = Math.min(nowT, maxT);
+      if (liveVal !== null && liveVal !== undefined && liveEndT > last.t + 3000) {
+        const dvLive = liveVal - last.val;
+        if (!isCredits && dvLive >= 2.5) {
+          const preT = Math.max(last.t + 1, liveEndT - 500);
+          fullNodes.push({ t: preT, val: last.val, stepHold: true });
+          fullNodes.push({ t: liveEndT, val: liveVal, isReset: true });
+          resets.push({ t: liveEndT, val: liveVal, fromVal: last.val });
+        } else if (liveEndT - last.t > 25 * 60 * 1000 && Math.abs(dvLive) > 0.35) {
+          fullNodes.push({ t: Math.max(last.t + 1000, liveEndT - 8 * 60 * 1000), val: last.val });
+          fullNodes.push({ t: liveEndT, val: liveVal });
+        } else {
+          fullNodes.push({ t: liveEndT, val: liveVal });
+        }
+      }
+
+      // Clip cleanly to [minT, Math.min(nowT, maxT)] so curve starts smoothly at left boundary if prior history exists
+      const clipped = [];
+      for (let i = 0; i < fullNodes.length; i++) {
+        const cur = fullNodes[i];
+        const nxt = fullNodes[i + 1];
+        if (cur.t < minT && nxt && nxt.t >= minT) {
+          const ratio = (minT - cur.t) / Math.max(1, nxt.t - cur.t);
+          const interpV = nxt.isReset ? cur.val : (cur.val + (nxt.val - cur.val) * ratio);
+          clipped.push({ t: minT, val: interpV });
+        } else if (cur.t >= minT && cur.t <= maxT) {
+          clipped.push(cur);
+        } else if (cur.t <= maxT && nxt && nxt.t > maxT) {
+          const ratio = (maxT - cur.t) / Math.max(1, nxt.t - cur.t);
+          const interpV = nxt.isReset ? cur.val : (cur.val + (nxt.val - cur.val) * ratio);
+          clipped.push(cur);
+          clipped.push({ t: maxT, val: interpV });
+          break;
+        }
+      }
+
+      return {
+        nodes: clipped,
+        resets: resets.filter(r => r.t >= minT && r.t <= maxT)
+      };
+    }
+
+    /* Fritsch-Carlson Monotone Cubic Hermite Spline -> SVG Path + Exact Sub-Pixel Evaluator */
+    function buildMonotoneSpline(nodes, toX, toY, minVal, maxVal) {
+      if (!nodes || nodes.length === 0) return null;
+      const pts = nodes.map(n => ({
+        t: n.t,
+        val: Math.max(minVal, Math.min(maxVal, n.val)),
+        x: toX(n.t),
+        y: toY(Math.max(minVal, Math.min(maxVal, n.val))),
+        isReset: Boolean(n.isReset)
+      }));
+
+      if (pts.length === 1) {
+        return {
+          pts,
+          lineD: 'M ' + pts[0].x.toFixed(2) + ' ' + pts[0].y.toFixed(2),
+          areaD: '',
+          evalAt: () => pts[0].val
+        };
+      }
+
+      const n = pts.length;
+      const dx = new Array(n - 1);
+      const dy = new Array(n - 1);
+      const sec = new Array(n - 1);
+      const isStep = new Array(n - 1);
+
+      for (let i = 0; i < n - 1; i++) {
+        dx[i] = pts[i + 1].t - pts[i].t;
+        dy[i] = pts[i + 1].val - pts[i].val;
+        isStep[i] = pts[i + 1].isReset || dx[i] <= 1200 || Math.abs(pts[i + 1].x - pts[i].x) < 0.45;
+        sec[i] = isStep[i] ? 0 : (dy[i] / Math.max(1, dx[i]));
+      }
+
+      const tangents = new Array(n).fill(0);
+      tangents[0] = isStep[0] ? 0 : sec[0];
+      tangents[n - 1] = isStep[n - 2] ? 0 : sec[n - 2];
+
+      for (let i = 1; i < n - 1; i++) {
+        if (isStep[i - 1] || isStep[i] || sec[i - 1] * sec[i] <= 0) {
+          tangents[i] = 0;
+        } else {
+          tangents[i] = (sec[i - 1] + sec[i]) * 0.5;
+        }
+      }
+
+      for (let i = 0; i < n - 1; i++) {
+        if (isStep[i] || sec[i] === 0) {
+          tangents[i] = 0;
+          tangents[i + 1] = 0;
+        } else {
+          const a = tangents[i] / sec[i];
+          const b = tangents[i + 1] / sec[i];
+          const h = Math.hypot(a, b);
+          if (h > 3) {
+            const tau = 3 / h;
+            tangents[i] = tau * a * sec[i];
+            tangents[i + 1] = tau * b * sec[i];
+          }
+        }
+      }
+
+      // Convert t-domain Hermite tangents (dVal/dt) into SVG screen-space Bezier control points
+      const scaleX = (pts[n - 1].x - pts[0].x) / Math.max(1, pts[n - 1].t - pts[0].t);
+      const scaleY = (toY(maxVal) - toY(minVal)) / Math.max(1e-6, maxVal - minVal);
+
+      let d = 'M ' + pts[0].x.toFixed(2) + ' ' + pts[0].y.toFixed(2);
+      for (let i = 0; i < n - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        if (isStep[i]) {
+          d += ' L ' + p1.x.toFixed(2) + ' ' + p0.y.toFixed(2) + ' L ' + p1.x.toFixed(2) + ' ' + p1.y.toFixed(2);
+        } else {
+          const dtSeg = dx[i];
+          const m0Screen = (scaleX !== 0) ? (tangents[i] * scaleY / scaleX) : 0;
+          const m1Screen = (scaleX !== 0) ? (tangents[i + 1] * scaleY / scaleX) : 0;
+          const dxScreen = p1.x - p0.x;
+          const cp1x = p0.x + dxScreen / 3;
+          const cp1y = p0.y + (m0Screen * dxScreen) / 3;
+          const cp2x = p1.x - dxScreen / 3;
+          const cp2y = p1.y - (m1Screen * dxScreen) / 3;
+          if (dtSeg > 0 && Number.isFinite(cp1y) && Number.isFinite(cp2y)) {
+            d += ' C ' + cp1x.toFixed(2) + ' ' + cp1y.toFixed(2) + ', ' + cp2x.toFixed(2) + ' ' + cp2y.toFixed(2) + ', ' + p1.x.toFixed(2) + ' ' + p1.y.toFixed(2);
+          } else {
+            d += ' L ' + p1.x.toFixed(2) + ' ' + p1.y.toFixed(2);
+          }
+        }
+      }
+
+      const baseY = toY(minVal).toFixed(2);
+      const areaD = d + ' L ' + pts[n - 1].x.toFixed(2) + ' ' + baseY + ' L ' + pts[0].x.toFixed(2) + ' ' + baseY + ' Z';
+
+      function evalAt(t) {
+        if (t <= pts[0].t) return pts[0].val;
+        if (t >= pts[n - 1].t) return pts[n - 1].val;
+        let lo = 0, hi = n - 2;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (t < pts[mid].t) hi = mid - 1;
+          else if (t > pts[mid + 1].t) lo = mid + 1;
+          else { lo = mid; break; }
+        }
+        const idx = Math.max(0, Math.min(n - 2, lo));
+        if (isStep[idx]) return t < pts[idx + 1].t ? pts[idx].val : pts[idx + 1].val;
+        const h = Math.max(1, dx[idx]);
+        const s = Math.max(0, Math.min(1, (t - pts[idx].t) / h));
+        const s2 = s * s, s3 = s2 * s;
+        const h00 = 2 * s3 - 3 * s2 + 1;
+        const h10 = s3 - 2 * s2 + s;
+        const h01 = -2 * s3 + 3 * s2;
+        const h11 = s3 - s2;
+        const v = h00 * pts[idx].val + h10 * h * tangents[idx] + h01 * pts[idx + 1].val + h11 * h * tangents[idx + 1];
+        return Math.max(minVal, Math.min(maxVal, v));
+      }
+
+      return { pts, lineD: d, areaD, evalAt };
+    }
+
+    function computeNiceTimeTicks(minT, maxT, targetCount) {
+      const span = Math.max(60000, maxT - minT);
+      const steps = [
+        5 * 60000, 10 * 60000, 15 * 60000, 30 * 60000,
+        3600000, 2 * 3600000, 3 * 3600000, 4 * 3600000, 6 * 3600000, 12 * 3600000,
+        86400000, 2 * 86400000
+      ];
+      let step = steps[steps.length - 1];
+      for (let i = 0; i < steps.length; i++) {
+        if (span / steps[i] <= targetCount) {
+          step = steps[i];
+          break;
+        }
+      }
+      const d0 = new Date(minT);
+      let first;
+      if (step >= 86400000) {
+        d0.setHours(0, 0, 0, 0);
+        first = d0.getTime();
+      } else if (step >= 3600000) {
+        d0.setMinutes(0, 0, 0);
+        const hStep = step / 3600000;
+        d0.setHours(Math.floor(d0.getHours() / hStep) * hStep);
+        first = d0.getTime();
+      } else {
+        first = Math.floor(minT / step) * step;
+      }
+
+      const ticks = [];
+      for (let t = first; t <= maxT; t += step) {
+        if (t < minT + span * 0.03 || t > maxT - span * 0.03) continue;
+        const dt = new Date(t);
+        const isMidnight = dt.getHours() === 0 && dt.getMinutes() === 0;
+        let label = '';
+        if (span > 42 * 3600000) {
+          label = step >= 86400000 || isMidnight
+            ? dt.toLocaleDateString([], { month: 'short', day: 'numeric' })
+            : dt.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+        } else {
+          label = isMidnight
+            ? dt.toLocaleDateString([], { month: 'short', day: 'numeric' })
+            : dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+        }
+        ticks.push({ t, label, highlight: isMidnight });
+      }
+      return ticks;
+    }
+
+    function computeRecentHourlyBurn(rawPts, nowT) {
+      if (!rawPts || rawPts.length < 2) return 0;
+      const cutoff = nowT - 6 * 3600 * 1000;
+      const recent = rawPts.filter(p => p.t >= cutoff);
+      const arr = recent.length >= 2 ? recent : rawPts.slice(-6);
+      let burned = 0;
+      for (let i = 1; i < arr.length; i++) {
+        const diff = arr[i - 1].val - arr[i].val;
+        if (diff > 0) burned += diff;
+      }
+      const hours = Math.max(0.25, (arr[arr.length - 1].t - arr[0].t) / 3600000);
+      return burned / hours;
+    }
+
+    function renderTableSparkline(m, elapsedSec) {
+      if (!m || !m.hasSynced) {
+        return '<span class="mono" style="color:var(--fg-subtle);font-size:11px;">—</span>';
+      }
+      const nowT = Date.now();
+      const raw = (m.history || [])
+        .filter(p => p.t >= nowT - 86400000 && p.g5 !== null && p.g5 !== undefined)
+        .map(p => ({ t: p.t, val: p.g5 }));
+      const live = getMemberLiveMetric(m, 'g5', elapsedSec).val;
+      if (raw.length === 0 && live === null) {
+        return '<span class="mono" style="color:var(--fg-subtle);font-size:11px;">—</span>';
+      }
+      const minT = raw.length > 0 ? Math.min(raw[0].t, nowT - 15 * 60000) : (nowT - 3600000);
+      const { nodes } = synthesizeTelemetryNodes(raw, minT, nowT, nowT, live, false);
+      if (nodes.length === 0) return '<span class="mono" style="color:var(--fg-subtle);font-size:11px;">—</span>';
+
+      const W = 86, H = 24, pad = 2.5;
+      const toX = (t) => pad + ((t - minT) / Math.max(1, nowT - minT)) * (W - pad * 2);
+      const toY = (v) => pad + (1 - v / 100) * (H - pad * 2);
+      const sp = buildMonotoneSpline(nodes, toX, toY, 0, 100);
+      if (!sp) return '—';
+      const lastPt = sp.pts[sp.pts.length - 1];
+      const endFrac = (lastPt.val || 0) / 100;
+      const col = endFrac < 0.15 ? '#ef4444' : (endFrac < 0.4 ? '#f59e0b' : '#10b981');
+      const gid = 'tblSpk_' + String(m.id || '').replace(/[^a-zA-Z0-9]/g, '');
+
+      return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" style="display:block;overflow:visible;">' +
+        '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0%" stop-color="' + col + '" stop-opacity="0.28"/>' +
+          '<stop offset="100%" stop-color="' + col + '" stop-opacity="0.0"/>' +
+        '</linearGradient></defs>' +
+        (sp.areaD ? '<path d="' + sp.areaD + '" fill="url(#' + gid + ')" />' : '') +
+        '<path d="' + sp.lineD + '" fill="none" stroke="' + col + '" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" />' +
+        '<circle cx="' + lastPt.x.toFixed(1) + '" cy="' + lastPt.y.toFixed(1) + '" r="2.1" fill="' + col + '" />' +
+      '</svg>';
+    }
+
+    function formatSpanHuman(ms) {
+      const h = ms / 3600000;
+      if (h < 1) return Math.max(1, Math.round(ms / 60000)) + 'm';
+      if (h < 48) return h.toFixed(h < 10 ? 1 : 0) + 'h';
+      return (h / 24).toFixed(1) + 'd';
+    }
+
+    function renderChart() {
+      if (!roomData) return;
+      const nowT = Date.now();
+      const elapsedSec = Math.max(0, Math.floor((nowT - lastFetchClientMs) / 1000));
+      const members = (roomData.members || []).filter(m => !m.effectiveHidden && m.hasSynced);
+      const isCredits = chartMetric === 'cr';
+
+      // Sync UI active pill states
+      const cmH = document.getElementById('cmBtnHeadroom');
+      const cmC = document.getElementById('cmBtnCapacity');
+      const cmV = document.getElementById('cmBtnVelocity');
+      if (cmH) cmH.classList.toggle('active', chartMode === 'headroom');
+      if (cmC) cmC.classList.toggle('active', chartMode === 'capacity');
+      if (cmV) cmV.classList.toggle('active', chartMode === 'velocity');
+
+      const crBtn = document.getElementById('cmMetricCr');
+      if (crBtn) crBtn.style.display = chartMode === 'headroom' ? '' : 'none';
+
+      document.querySelectorAll('#chartMetricGroup .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-metric') === chartMetric);
+      });
+      document.querySelectorAll('#chartRangeGroup .seg-btn').forEach(b => {
+        b.classList.toggle('active', !chartZoom && b.getAttribute('data-range') === chartRangeKey);
+      });
+
+      const fcBtn = document.getElementById('btnForecastToggle');
+      const fcDot = document.getElementById('forecastDot');
+      if (fcBtn) {
+        fcBtn.style.display = (chartMode === 'headroom' && !isCredits) ? '' : 'none';
+        fcBtn.classList.toggle('active', chartForecastOn);
+        if (fcDot) fcDot.className = 'status-dot' + (chartForecastOn ? ' online' : '');
+      }
+      const rzBtn = document.getElementById('btnResetZoom');
+      if (rzBtn) rzBtn.style.display = chartZoom ? '' : 'none';
 
       const tt = document.getElementById('chartTooltip');
       if (tt) tt.style.display = 'none';
 
-      if (totalPoints === 0) {
+      if (members.length === 0) {
+        document.getElementById('chartLegend').innerHTML = '';
+        document.getElementById('chartSummaryKpi').textContent = '';
         document.getElementById('chartContainer').innerHTML =
-          '<div class="empty-state" style="padding:18px;">Snapshots appear automatically as quota windows change.</div>';
+          '<div class="empty-state" style="padding:22px;">Snapshots appear automatically once squad accounts sync.</div>';
         return;
       }
 
-      let grid = '';
-      for (const pct of [0, 25, 50, 75, 100]) {
-        const y = (padT + (1 - pct / 100) * plotH).toFixed(1);
-        grid += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#1f1f23" stroke-width="1" />';
-        grid += '<text x="' + (padL - 8) + '" y="' + (Number(y) + 3.5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">' + pct + '%</text>';
+      const allIds = members.map(m => m.id);
+      const selectedWindowMs = RANGE_MS_MAP[chartRangeKey] || RANGE_MS_MAP['24h'];
+      const windowFloorT = nowT - selectedWindowMs;
+
+      // Gather per-member raw history & live status
+      let earliestInWindow = Infinity;
+      let totalSnapCount = 0;
+      const memberSeriesMeta = members.map((m, idx) => {
+        const stroke = CHART_PALETTE[idx % CHART_PALETTE.length];
+        const allValid = (m.history || [])
+          .filter(p => p[chartMetric] !== null && p[chartMetric] !== undefined)
+          .map(p => ({ t: p.t, val: Number(p[chartMetric]) }))
+          .sort((a, b) => a.t - b.t);
+        const inWin = allValid.filter(p => p.t >= windowFloorT);
+        if (inWin.length > 0 && inWin[0].t < earliestInWindow) earliestInWindow = inWin[0].t;
+        totalSnapCount += inWin.length;
+        const liveInfo = getMemberLiveMetric(m, chartMetric, elapsedSec);
+        const burnRateHr = isCredits ? 0 : computeRecentHourlyBurn(inWin.length >= 2 ? inWin : allValid, nowT);
+        return {
+          m,
+          id: m.id,
+          name: m.displayName,
+          stroke,
+          allValid,
+          inWin,
+          liveVal: liveInfo.val,
+          resetSec: liveInfo.resetSec,
+          burnRateHr,
+          muted: hiddenChartIds.has(m.id)
+        };
+      });
+
+      const activeMetas = memberSeriesMeta.filter(s => !s.muted);
+
+      // Determine smart [minT, maxT] time domain (eliminating 90% empty dead space)
+      let minT = windowFloorT;
+      let maxT = nowT;
+      let autoFitted = false;
+
+      if (chartZoom) {
+        minT = chartZoom.minT;
+        maxT = chartZoom.maxT;
+      } else {
+        if (Number.isFinite(earliestInWindow)) {
+          const dataSpan = Math.max(15 * 60 * 1000, nowT - earliestInWindow);
+          if (chartRangeKey === 'all' || dataSpan < selectedWindowMs * 0.82) {
+            minT = Math.max(windowFloorT, earliestInWindow - dataSpan * 0.04);
+            autoFitted = chartRangeKey !== 'all';
+          }
+        } else {
+          minT = nowT - Math.min(selectedWindowMs, 3600 * 1000);
+        }
+
+        // Forecast horizon extension in Headroom mode
+        if (chartMode === 'headroom' && chartForecastOn && !isCredits) {
+          const is5h = chartMetric === 'g5' || chartMetric === 'c5';
+          const horizonCapMs = is5h ? (5.2 * 3600 * 1000) : (36 * 3600 * 1000);
+          let maxResetMs = 0;
+          activeMetas.forEach(s => {
+            if (s.liveVal !== null && s.liveVal < 99.5 && s.resetSec > 0 && s.resetSec * 1000 <= horizonCapMs) {
+              maxResetMs = Math.max(maxResetMs, s.resetSec * 1000);
+            }
+          });
+          if (maxResetMs > 0) {
+            const histSpan = Math.max(1800000, nowT - minT);
+            const desiredForecast = Math.min(maxResetMs * 1.1, histSpan * 0.25);
+            maxT = nowT + Math.max(desiredForecast, Math.min(maxResetMs * 1.04, histSpan * 0.28));
+          }
+        }
       }
 
-      const startLabel = rangeMs <= 86400000 ? '-24h' : '-7d';
-      grid += '<text x="' + padL + '" y="' + (H - 5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10">' + startLabel + '</text>';
-      grid += '<text x="' + (W - padR) + '" y="' + (H - 5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">now</text>';
+      const domainSpan = Math.max(60000, maxT - minT);
+      const W = 940, H = 236, padL = 46, padR = 16, padT = 16, padB = 28;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const toX = (t) => padL + ((t - minT) / domainSpan) * plotW;
+
+      // Build interactive legend cards
+      const legendHtml = memberSeriesMeta.map((s) => {
+        const vals = s.inWin.map(p => p.val);
+        if (s.liveVal !== null) vals.push(s.liveVal);
+        const minV = vals.length > 0 ? Math.min(...vals) : null;
+        const unit = isCredits ? ' cr' : '%';
+        let statsHtml = '';
+        if (chartMode === 'velocity') {
+          let totalBurned = 0;
+          for (let i = 1; i < s.inWin.length; i++) {
+            const d = s.inWin[i - 1].val - s.inWin[i].val;
+            if (d > 0) totalBurned += d;
+          }
+          statsHtml = '<span>Avg <b>' + s.burnRateHr.toFixed(1) + '%/h</b></span><span>·</span><span>Burned <b>' + totalBurned.toFixed(0) + '%</b></span>';
+        } else if (chartMode === 'capacity') {
+          const poolStatus = s.m.pool && s.m.pool.status === 'shared' ? 'Shared' : 'Indep';
+          statsHtml = '<span>Now <b>' + (s.liveVal !== null ? Math.round(s.liveVal) + '%' : '—') + '</b></span><span>·</span><span>' + poolStatus + '</span>';
+        } else {
+          const nowStr = s.liveVal !== null ? (isCredits ? Math.round(s.liveVal) + ' cr' : s.liveVal.toFixed(0) + '%') : '—';
+          const minStr = minV !== null ? (isCredits ? Math.round(minV) : minV.toFixed(0) + '%') : '—';
+          const tailStr = (!isCredits && s.resetSec > 0 && s.resetSec <= 7200 && s.liveVal < 99.5)
+            ? ('Reset <b>' + formatShortDur(s.resetSec) + '</b>')
+            : ('Burn <b>' + s.burnRateHr.toFixed(1) + '%/h</b>');
+          statsHtml = '<span>Now <b>' + nowStr + '</b></span><span>·</span><span>Min <b>' + minStr + '</b></span>' + (isCredits ? '' : ('<span>·</span><span>' + tailStr + '</span>'));
+        }
+
+        const safeId = escapeHtml(s.id);
+        return '<div class="obs-leg-card' + (s.muted ? ' muted' : '') + '" ' +
+          'data-leg-id="' + safeId + '" ' +
+          'title="Click to toggle · Double-click or Alt+Click to solo">' +
+          '<span class="obs-leg-swatch" style="background:' + s.stroke + ';"></span>' +
+          '<span class="obs-leg-name">' + escapeHtml(s.name) + '</span>' +
+          '<span class="obs-leg-stats">' + statsHtml + '</span>' +
+        '</div>';
+      }).join('');
+      const legRoot = document.getElementById('chartLegend');
+      legRoot.innerHTML = legendHtml;
+      legRoot.querySelectorAll('.obs-leg-card').forEach((cardEl) => {
+        const lid = cardEl.getAttribute('data-leg-id') || '';
+        cardEl.onmouseenter = () => setChartHoverSeries(lid);
+        cardEl.onmouseleave = () => setChartHoverSeries('');
+        cardEl.onclick = (ev) => toggleLegendSeries(ev, lid, allIds);
+        cardEl.ondblclick = (ev) => {
+          ev.preventDefault();
+          soloLegendSeries(lid, allIds);
+        };
+      });
+
+      // Update contextual subheader
+      const subEl = document.getElementById('chartSubText');
+      const kpiEl = document.getElementById('chartSummaryKpi');
+      const histSpanMs = Math.max(60000, Math.min(nowT, maxT) - minT);
+
+      let defsSvg = '';
+      let gridSvg = '';
+      let contentSvg = '';
+      activeChartSeries = [];
+
+      // X-axis vertical gridlines & real clock/date ticks
+      const xTicks = computeNiceTimeTicks(minT, maxT, 7);
+      const xNow = toX(nowT);
+      const showNowDivider = maxT > nowT + 30000 && xNow > padL + 20 && xNow < W - padR - 18;
+
+      xTicks.forEach(tk => {
+        const x = toX(tk.t);
+        if (showNowDivider && Math.abs(x - xNow) < 34) return;
+        gridSvg += '<line x1="' + x.toFixed(1) + '" y1="' + padT + '" x2="' + x.toFixed(1) + '" y2="' + (padT + plotH) + '" stroke="#151519" stroke-width="1" />';
+        gridSvg += '<text x="' + x.toFixed(1) + '" y="' + (H - 7) + '" fill="' + (tk.highlight ? '#a1a1aa' : '#71717a') + '" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="middle">' + escapeHtml(tk.label) + '</text>';
+      });
+
+      if (showNowDivider) {
+        defsSvg += '<pattern id="forecastHatch" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">' +
+          '<line x1="0" y1="0" x2="0" y2="8" stroke="rgba(255,255,255,0.025)" stroke-width="2" />' +
+        '</pattern>';
+        gridSvg += '<rect x="' + xNow.toFixed(1) + '" y="' + padT + '" width="' + Math.max(0, W - padR - xNow).toFixed(1) + '" height="' + plotH + '" fill="url(#forecastHatch)" />';
+        gridSvg += '<line x1="' + xNow.toFixed(1) + '" y1="' + padT + '" x2="' + xNow.toFixed(1) + '" y2="' + (padT + plotH) + '" stroke="#3f3f46" stroke-width="1" stroke-dasharray="3 3" />';
+        gridSvg += '<text x="' + xNow.toFixed(1) + '" y="' + (H - 7) + '" fill="#d4d4d8" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600" text-anchor="middle">NOW</text>';
+      } else if (!chartZoom) {
+        gridSvg += '<text x="' + (W - padR) + '" y="' + (H - 7) + '" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">Now</text>';
+      }
+
+      // === MODE 1: HEADROOM (%) / CREDITS ===
+      if (chartMode === 'headroom') {
+        let maxY = 100;
+        if (isCredits) {
+          let maxCr = 100;
+          activeMetas.forEach(s => {
+            s.allValid.forEach(p => { if (p.val > maxCr) maxCr = p.val; });
+            if (s.liveVal !== null && s.liveVal > maxCr) maxCr = s.liveVal;
+          });
+          maxY = Math.ceil((maxCr * 1.15) / 50) * 50;
+        }
+        const toY = (v) => padT + (1 - Math.max(0, Math.min(maxY, v)) / maxY) * plotH;
+
+        const ySteps = isCredits ? [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * maxY)) : [0, 25, 50, 75, 100];
+        ySteps.forEach(yv => {
+          const y = toY(yv).toFixed(1);
+          gridSvg += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#1c1c21" stroke-width="1" />';
+          gridSvg += '<text x="' + (padL - 8) + '" y="' + (Number(y) + 3.5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">' + (isCredits ? yv : (yv + '%')) + '</text>';
+        });
+
+        // Low quota threshold reference line
+        const threshPct = Math.round(((roomData.room && roomData.room.lowThreshold) || 0.15) * 100);
+        if (!isCredits && threshPct > 0 && threshPct < 90) {
+          const ty = toY(threshPct).toFixed(1);
+          gridSvg += '<line x1="' + padL + '" y1="' + ty + '" x2="' + (W - padR) + '" y2="' + ty + '" stroke="rgba(239, 68, 68, 0.36)" stroke-width="1" stroke-dasharray="4 3" />';
+          gridSvg += '<text x="' + (padL + 6) + '" y="' + (Number(ty) - 4) + '" fill="rgba(248, 113, 113, 0.72)" font-family="JetBrains Mono, monospace" font-size="9.5">ALERT ' + threshPct + '%</text>';
+        }
+
+        activeMetas.forEach((s, sIdx) => {
+          const gradId = 'obsGrad_' + sIdx;
+          defsSvg += '<linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + s.stroke + '" stop-opacity="0.20" />' +
+            '<stop offset="88%" stop-color="' + s.stroke + '" stop-opacity="0.01" />' +
+            '<stop offset="100%" stop-color="' + s.stroke + '" stop-opacity="0.0" />' +
+          '</linearGradient>';
+
+          const synth = synthesizeTelemetryNodes(s.allValid, minT, maxT, nowT, s.liveVal, isCredits);
+          if (synth.nodes.length === 0) return;
+
+          const sp = buildMonotoneSpline(synth.nodes, toX, toY, 0, maxY);
+          if (!sp) return;
+
+          let groupInner = '';
+          if (sp.pts.length > 1 && sp.areaD) {
+            groupInner += '<path d="' + sp.areaD + '" fill="url(#' + gradId + ')" />';
+          }
+          groupInner += '<path d="' + sp.lineD + '" fill="none" stroke="' + s.stroke + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />';
+
+          // Reset event markers along curve
+          synth.resets.forEach(r => {
+            const rx = toX(r.t).toFixed(1);
+            const ry = toY(r.val).toFixed(1);
+            groupInner += '<circle cx="' + rx + '" cy="' + ry + '" r="3.2" fill="#09090b" stroke="' + s.stroke + '" stroke-width="1.6" />';
+          });
+
+          // Live endpoint dot
+          const endPt = sp.pts[sp.pts.length - 1];
+          groupInner += '<circle cx="' + endPt.x.toFixed(1) + '" cy="' + endPt.y.toFixed(1) + '" r="3.2" fill="' + s.stroke + '" />';
+
+          // Forecast trajectory (Now -> Projected Reset -> 100%)
+          let forecastEval = null;
+          if (showNowDivider && s.liveVal !== null && s.liveVal < 99.5 && s.resetSec > 0) {
+            const resetT = nowT + s.resetSec * 1000;
+            const projSlopePerMs = s.burnRateHr / 3600000;
+            if (resetT <= maxT) {
+              const preResetVal = Math.max(0, s.liveVal - projSlopePerMs * (resetT - nowT));
+              const xR = toX(resetT).toFixed(1);
+              const yPre = toY(preResetVal).toFixed(1);
+              const y100 = toY(100).toFixed(1);
+              const xEnd = toX(maxT).toFixed(1);
+              groupInner += '<path d="M ' + endPt.x.toFixed(1) + ' ' + endPt.y.toFixed(1) +
+                ' L ' + xR + ' ' + yPre +
+                ' L ' + xR + ' ' + y100 +
+                ' L ' + xEnd + ' ' + y100 + '" fill="none" stroke="' + s.stroke + '" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.72" />';
+              groupInner += '<circle cx="' + xR + '" cy="' + y100 + '" r="3" fill="#09090b" stroke="' + s.stroke + '" stroke-width="1.5" />';
+              forecastEval = (t) => {
+                if (t < resetT) return Math.max(0, s.liveVal - projSlopePerMs * (t - nowT));
+                return 100;
+              };
+            } else {
+              const edgeVal = Math.max(0, s.liveVal - projSlopePerMs * (maxT - nowT));
+              groupInner += '<line x1="' + endPt.x.toFixed(1) + '" y1="' + endPt.y.toFixed(1) + '" x2="' + toX(maxT).toFixed(1) + '" y2="' + toY(edgeVal).toFixed(1) + '" stroke="' + s.stroke + '" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.65" />';
+              forecastEval = (t) => Math.max(0, s.liveVal - projSlopePerMs * (t - nowT));
+            }
+          }
+
+          contentSvg += '<g data-series-id="' + escapeHtml(s.id) + '" style="transition:opacity 0.15s;">' + groupInner + '</g>';
+
+          activeChartSeries.push({
+            id: s.id,
+            name: s.name,
+            stroke: s.stroke,
+            unit: isCredits ? ' cr' : '%',
+            burnRateHr: s.burnRateHr,
+            resetSec: s.resetSec,
+            minBoundT: sp.pts[0].t,
+            maxBoundT: forecastEval ? maxT : sp.pts[sp.pts.length - 1].t,
+            evalAt: (t) => {
+              if (t > nowT && forecastEval) return forecastEval(t);
+              return sp.evalAt(t);
+            },
+            toY
+          });
+        });
+
+        const avgNow = activeMetas.filter(s => s.liveVal !== null);
+        const avgStr = avgNow.length
+          ? ('Avg ' + (avgNow.reduce((acc, x) => acc + x.liveVal, 0) / avgNow.length).toFixed(1) + (isCredits ? ' cr' : '%'))
+          : '';
+        if (subEl) {
+          subEl.textContent = chartZoom
+            ? ('Custom zoom (' + formatSpanHuman(maxT - minT) + ') · Double-click plot or click Reset Zoom to restore')
+            : ((autoFitted ? ('Auto-fitted to ' + formatSpanHuman(histSpanMs) + ' recorded span') : ('Showing ' + formatSpanHuman(histSpanMs) + ' window')) +
+               ' · ' + totalSnapCount + ' snapshots · Drag to zoom');
+        }
+        if (kpiEl) kpiEl.textContent = avgStr;
+      }
+
+      // === MODE 2: SQUAD CAPACITY (Deduplicated Combined Pool %) ===
+      else if (chartMode === 'capacity') {
+        const evalCurves = [];
+        activeMetas.forEach(s => {
+          const synth = synthesizeTelemetryNodes(s.allValid, minT, nowT, nowT, s.liveVal, false);
+          if (synth.nodes.length === 0) return;
+          const dummySpline = buildMonotoneSpline(synth.nodes, toX, (v) => v, 0, 100);
+          if (!dummySpline) return;
+          const poolKey = (s.m.pool && s.m.pool.status === 'shared' && s.m.pool.poolId)
+            ? s.m.pool.poolId
+            : ('indep_' + s.id);
+          evalCurves.push({
+            meta: s,
+            poolKey,
+            startT: synth.nodes[0].t,
+            evalAt: dummySpline.evalAt
+          });
+        });
+
+        // Deduplicate shared pools into distinct pool series
+        const poolGroups = new Map();
+        evalCurves.forEach(ec => {
+          if (!poolGroups.has(ec.poolKey)) poolGroups.set(ec.poolKey, []);
+          poolGroups.get(ec.poolKey).push(ec);
+        });
+
+        const distinctPools = Array.from(poolGroups.entries()).map(([pk, arr]) => ({
+          poolKey: pk,
+          label: arr.length > 1 ? (arr.map(x => x.meta.name).join(' + ') + ' (Shared)') : arr[0].meta.name,
+          id: arr[0].meta.id,
+          stroke: arr[0].meta.stroke,
+          startT: Math.min(...arr.map(x => x.startT)),
+          evalAt: (t) => {
+            const activeAtT = arr.filter(x => t >= x.startT - 60000);
+            if (activeAtT.length === 0) return 0;
+            return Math.min(...activeAtT.map(x => x.evalAt(t)));
+          }
+        }));
+
+        const maxCap = Math.max(100, distinctPools.length * 100);
+        const toY = (v) => padT + (1 - Math.max(0, Math.min(maxCap, v)) / maxCap) * plotH;
+
+        const yTicks = distinctPools.length >= 2
+          ? [0, Math.round(maxCap * 0.25), Math.round(maxCap * 0.5), Math.round(maxCap * 0.75), maxCap]
+          : [0, 25, 50, 75, 100];
+        yTicks.forEach(yv => {
+          const y = toY(yv).toFixed(1);
+          const is100 = yv === 100 && maxCap > 100;
+          gridSvg += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="' + (is100 ? '#2d2d35' : '#1c1c21') + '" stroke-width="1"' + (is100 ? ' stroke-dasharray="4 3"' : '') + ' />';
+          gridSvg += '<text x="' + (padL - 8) + '" y="' + (Number(y) + 3.5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">' + yv + '%</text>';
+        });
+
+        const sampleCount = 110;
+        const histEndT = Math.min(nowT, maxT);
+        const sampleTs = [];
+        for (let k = 0; k <= sampleCount; k++) {
+          sampleTs.push(minT + ((histEndT - minT) * k) / sampleCount);
+        }
+
+        // Stacked cumulative polygon bands for each distinct pool + crisp total capacity headline curve
+        const cumPrev = new Array(sampleTs.length).fill(0);
+        distinctPools.forEach((p, pIdx) => {
+          const gradId = 'capGrad_' + pIdx;
+          defsSvg += '<linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + p.stroke + '" stop-opacity="0.28" />' +
+            '<stop offset="100%" stop-color="' + p.stroke + '" stop-opacity="0.06" />' +
+          '</linearGradient>';
+
+          const cumNext = sampleTs.map((t, idx) => cumPrev[idx] + p.evalAt(t));
+          const topCoords = sampleTs.map((t, idx) => toX(t).toFixed(1) + ',' + toY(cumNext[idx]).toFixed(1));
+          const botCoords = [];
+          for (let idx = sampleTs.length - 1; idx >= 0; idx--) {
+            botCoords.push(toX(sampleTs[idx]).toFixed(1) + ',' + toY(cumPrev[idx]).toFixed(1));
+          }
+          contentSvg += '<g data-series-id="' + escapeHtml(p.id) + '" style="transition:opacity 0.15s;">' +
+            '<polygon points="' + topCoords.join(' ') + ' ' + botCoords.join(' ') + '" fill="url(#' + gradId + ')" />' +
+            '<polyline fill="none" stroke="' + p.stroke + '" stroke-width="1.4" stroke-opacity="0.8" points="' + topCoords.join(' ') + '" />' +
+          '</g>';
+
+          for (let idx = 0; idx < sampleTs.length; idx++) cumPrev[idx] = cumNext[idx];
+
+          activeChartSeries.push({
+            id: p.id,
+            name: p.label,
+            stroke: p.stroke,
+            unit: '%',
+            minBoundT: minT,
+            maxBoundT: histEndT,
+            evalAt: p.evalAt,
+            toY: (v) => toY(v)
+          });
+        });
+
+        if (distinctPools.length > 0) {
+          const totalTop = sampleTs.map((t, idx) => toX(t).toFixed(1) + ',' + toY(cumPrev[idx]).toFixed(1));
+          contentSvg += '<polyline fill="none" stroke="#fafafa" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" points="' + totalTop.join(' ') + '" />';
+          const lastTot = cumPrev[cumPrev.length - 1] || 0;
+          contentSvg += '<circle cx="' + toX(histEndT).toFixed(1) + '" cy="' + toY(lastTot).toFixed(1) + '" r="3.4" fill="#fafafa" />';
+
+          activeChartSeries.unshift({
+            id: '__total__',
+            name: 'Combined Squad Pool',
+            stroke: '#fafafa',
+            unit: '%',
+            isTotal: true,
+            minBoundT: minT,
+            maxBoundT: histEndT,
+            evalAt: (t) => distinctPools.reduce((sum, p) => sum + p.evalAt(t), 0),
+            toY
+          });
+
+          if (kpiEl) kpiEl.textContent = 'Combined Now ' + Math.round(lastTot) + '% / ' + maxCap + '%';
+        }
+        if (subEl) {
+          subEl.textContent = 'Stacked deduplicated squad capacity across ' + distinctPools.length + (distinctPools.length === 1 ? ' pool' : ' independent pools') + ' · Drag to zoom';
+        }
+      }
+
+      // === MODE 3: BURN VELOCITY (%/h Histogram Bars) ===
+      else if (chartMode === 'velocity') {
+        const histEndT = Math.min(nowT, maxT);
+        const span = Math.max(300000, histEndT - minT);
+        const targetBuckets = 28;
+        const rawBucketMs = span / targetBuckets;
+        const niceBuckets = [5 * 60000, 10 * 60000, 15 * 60000, 30 * 60000, 3600000, 2 * 3600000, 4 * 3600000, 6 * 3600000, 12 * 3600000];
+        let bucketMs = niceBuckets[niceBuckets.length - 1];
+        for (let i = 0; i < niceBuckets.length; i++) {
+          if (niceBuckets[i] >= rawBucketMs) { bucketMs = niceBuckets[i]; break; }
+        }
+
+        const firstBucketT = Math.floor(minT / bucketMs) * bucketMs;
+        const buckets = [];
+        for (let bt = firstBucketT; bt < histEndT; bt += bucketMs) {
+          const bStart = Math.max(minT, bt);
+          const bEnd = Math.min(histEndT, bt + bucketMs);
+          if (bEnd - bStart < bucketMs * 0.15) continue;
+          buckets.push({ startT: bStart, endT: bEnd, midT: (bStart + bEnd) * 0.5, perSeries: {} });
+        }
+
+        let peakTotalVel = 5;
+        activeMetas.forEach(s => {
+          const pts = [...s.allValid].sort((a, b) => a.t - b.t);
+          if (s.liveVal !== null && pts.length > 0 && nowT > pts[pts.length - 1].t) {
+            pts.push({ t: nowT, val: s.liveVal });
+          }
+          for (let i = 1; i < pts.length; i++) {
+            const p0 = pts[i - 1], p1 = pts[i];
+            const burned = p0.val - p1.val;
+            if (burned <= 0.05) continue;
+            // Attribute burn strictly to the active coding interval (cap idle gap attribution to last 20m before p1.t)
+            const effStart = Math.max(p0.t, p1.t - 20 * 60000);
+            const dur = Math.max(60000, p1.t - effStart);
+            buckets.forEach(b => {
+              const overlap = Math.min(b.endT, p1.t) - Math.max(b.startT, effStart);
+              if (overlap > 0) {
+                const portion = burned * (overlap / dur);
+                b.perSeries[s.id] = (b.perSeries[s.id] || 0) + portion;
+              }
+            });
+          }
+        });
+
+        const bucketHours = bucketMs / 3600000;
+        buckets.forEach(b => {
+          let totRate = 0;
+          activeMetas.forEach(s => {
+            const burned = b.perSeries[s.id] || 0;
+            const rate = burned / Math.max(0.08, (b.endT - b.startT) / 3600000);
+            b.perSeries[s.id + '_rate'] = rate;
+            totRate += rate;
+          });
+          b.totalRate = totRate;
+          if (totRate > peakTotalVel) peakTotalVel = totRate;
+        });
+
+        const niceMaxVel = Math.ceil((peakTotalVel * 1.18) / 5) * 5;
+        const toY = (v) => padT + (1 - Math.max(0, Math.min(niceMaxVel, v)) / niceMaxVel) * plotH;
+
+        [0, 0.25, 0.5, 0.75, 1].forEach(f => {
+          const yv = Math.round(f * niceMaxVel * 10) / 10;
+          const y = toY(yv).toFixed(1);
+          gridSvg += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#1c1c21" stroke-width="1" />';
+          gridSvg += '<text x="' + (padL - 8) + '" y="' + (Number(y) + 3.5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">' + yv + '%/h</text>';
+        });
+
+        buckets.forEach(b => {
+          const x0 = toX(b.startT) + 1.2;
+          const x1 = toX(b.endT) - 1.2;
+          const bw = Math.max(2.5, x1 - x0);
+          let stackVal = 0;
+          activeMetas.forEach(s => {
+            const r = b.perSeries[s.id + '_rate'] || 0;
+            if (r <= 0.02) return;
+            const yTop = toY(stackVal + r);
+            const yBot = toY(stackVal);
+            const bh = Math.max(1.2, yBot - yTop);
+            contentSvg += '<g data-series-id="' + escapeHtml(s.id) + '" style="transition:opacity 0.15s;">' +
+              '<rect x="' + x0.toFixed(1) + '" y="' + yTop.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="1.5" fill="' + s.stroke + '" fill-opacity="0.82" />' +
+            '</g>';
+            stackVal += r;
+          });
+        });
+
+        activeMetas.forEach(s => {
+          activeChartSeries.push({
+            id: s.id,
+            name: s.name,
+            stroke: s.stroke,
+            unit: '%/h',
+            minBoundT: minT,
+            maxBoundT: histEndT,
+            evalAt: (t) => {
+              const bk = buckets.find(b => t >= b.startT && t <= b.endT);
+              return bk ? (bk.perSeries[s.id + '_rate'] || 0) : 0;
+            },
+            toY
+          });
+        });
+
+        if (subEl) {
+          subEl.textContent = 'Stacked quota burn velocity normalized to %/h (' + formatSpanHuman(bucketMs) + ' intervals, excluding reset jumps)';
+        }
+        if (kpiEl) {
+          kpiEl.textContent = 'Peak Burst ' + peakTotalVel.toFixed(1) + '%/h · Interval ' + formatSpanHuman(bucketHours * 3600000);
+        }
+      }
+
+      activeChartGeom = { W, H, padL, padR, padT, padB, plotW, plotH, minT, maxT, nowT, domainSpan };
 
       document.getElementById('chartContainer').innerHTML =
         '<svg id="telemetrySvg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:auto; display:block; cursor:crosshair;">' +
-          grid + paths +
-          '<g id="scrubOverlay" style="display:none;"></g>' +
+          '<defs>' + defsSvg + '</defs>' +
+          gridSvg +
+          contentSvg +
+          '<rect id="brushRect" x="0" y="' + padT + '" width="0" height="' + plotH + '" fill="rgba(56, 189, 248, 0.12)" stroke="rgba(56, 189, 248, 0.55)" stroke-width="1" style="display:none;" />' +
+          '<g id="scrubOverlay" style="display:none; pointer-events:none;"></g>' +
         '</svg>';
+
+      if (hoveredSeriesId) setChartHoverSeries(hoveredSeriesId);
 
       const svgEl = document.getElementById('telemetrySvg');
       const overlay = document.getElementById('scrubOverlay');
+      const brushEl = document.getElementById('brushRect');
       const stage = document.getElementById('chartStage');
+
+      let dragStartSvgX = null;
+      let isDraggingBrush = false;
+
+      function clientToSvgX(clientX) {
+        const rect = svgEl.getBoundingClientRect();
+        const raw = ((clientX - rect.left) / Math.max(1, rect.width)) * activeChartGeom.W;
+        return Math.max(activeChartGeom.padL, Math.min(activeChartGeom.W - activeChartGeom.padR, raw));
+      }
+
+      function svgXToTime(sx) {
+        return activeChartGeom.minT + ((sx - activeChartGeom.padL) / activeChartGeom.plotW) * activeChartGeom.domainSpan;
+      }
+
+      svgEl.ondblclick = () => {
+        if (chartZoom) resetChartZoom();
+      };
+
+      svgEl.onpointerdown = (ev) => {
+        if (ev.button !== 0) return;
+        dragStartSvgX = clientToSvgX(ev.clientX);
+        isDraggingBrush = false;
+        svgEl.setPointerCapture(ev.pointerId);
+      };
 
       svgEl.onpointermove = (ev) => {
         if (!activeChartGeom || activeChartSeries.length === 0) return;
-        const rect = svgEl.getBoundingClientRect();
-        const relX = ((ev.clientX - rect.left) / rect.width) * activeChartGeom.W;
-        const clampedX = Math.max(activeChartGeom.padL, Math.min(activeChartGeom.W - activeChartGeom.padR, relX));
-        const hoverT = activeChartGeom.minT + ((clampedX - activeChartGeom.padL) / activeChartGeom.plotW) * activeChartGeom.rangeMs;
+        const clampedX = clientToSvgX(ev.clientX);
 
-        let overlaySvg = '<line x1="' + clampedX.toFixed(1) + '" y1="' + activeChartGeom.padT + '" x2="' + clampedX.toFixed(1) + '" y2="' + (activeChartGeom.padT + activeChartGeom.plotH) + '" stroke="#52525b" stroke-width="1" stroke-dasharray="3 3" />';
-        let rowsHtml = '';
+        if (dragStartSvgX !== null) {
+          const dist = Math.abs(clampedX - dragStartSvgX);
+          if (dist > 7 || isDraggingBrush) {
+            isDraggingBrush = true;
+            overlay.style.display = 'none';
+            tt.style.display = 'none';
+            const bx = Math.min(dragStartSvgX, clampedX);
+            const bw = Math.abs(clampedX - dragStartSvgX);
+            brushEl.setAttribute('x', bx.toFixed(1));
+            brushEl.setAttribute('width', bw.toFixed(1));
+            brushEl.style.display = 'block';
+            return;
+          }
+        }
 
+        const hoverT = svgXToTime(clampedX);
+        const isFuture = hoverT > activeChartGeom.nowT + 15000;
+
+        let overlaySvg = '<line x1="' + clampedX.toFixed(1) + '" y1="' + activeChartGeom.padT + '" x2="' + clampedX.toFixed(1) + '" y2="' + (activeChartGeom.padT + activeChartGeom.plotH) + '" stroke="#71717a" stroke-width="1" stroke-dasharray="3 3" />';
+
+        const evaluated = [];
         activeChartSeries.forEach((ser) => {
-          let best = ser.pts[0];
-          let minDiff = Math.abs(best.t - hoverT);
-          for (let k = 1; k < ser.pts.length; k++) {
-            const d = Math.abs(ser.pts[k].t - hoverT);
-            if (d < minDiff) {
-              minDiff = d;
-              best = ser.pts[k];
+          if (hoverT < ser.minBoundT - 60000 || hoverT > ser.maxBoundT + 60000) return;
+          const v = ser.evalAt(hoverT);
+          if (v === null || v === undefined || !Number.isFinite(v)) return;
+          const cy = ser.toY(v);
+          evaluated.push({ ser, val: v, cy });
+        });
+
+        if (evaluated.length === 0) {
+          overlay.style.display = 'none';
+          tt.style.display = 'none';
+          return;
+        }
+
+        evaluated.sort((a, b) => (b.ser.isTotal ? 1 : 0) - (a.ser.isTotal ? 1 : 0) || (b.val - a.val));
+
+        let rowsHtml = '';
+        evaluated.forEach(({ ser, val, cy }) => {
+          if (chartMode !== 'velocity' && (!ser.isTotal || activeChartSeries.length > 2)) {
+            overlaySvg += '<circle cx="' + clampedX.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4.2" fill="#09090b" stroke="' + ser.stroke + '" stroke-width="2" />';
+          }
+          const valStr = ser.unit === ' cr' ? (Math.round(val) + ' cr') : (val.toFixed(1) + ser.unit);
+          let deltaTag = '';
+          if (chartMode === 'headroom' && ser.unit === '%' && !isFuture) {
+            const vPrev = ser.evalAt(Math.max(ser.minBoundT, hoverT - 1800000));
+            const diffHr = (val - vPrev) * 2;
+            if (Math.abs(diffHr) >= 0.4 && diffHr < 15) {
+              deltaTag = '<span class="tt-delta">' + (diffHr > 0 ? '+' : '') + diffHr.toFixed(1) + '%/h</span>';
             }
           }
-          overlaySvg += '<circle cx="' + best.x.toFixed(1) + '" cy="' + best.y.toFixed(1) + '" r="4.5" fill="#09090b" stroke="' + ser.stroke + '" stroke-width="2" />';
           rowsHtml += '<div class="tt-row">' +
-            '<span style="display:inline-flex;align-items:center;gap:5px;color:var(--fg-secondary);"><span style="width:6px;height:6px;border-radius:50%;background:' + ser.stroke + ';"></span>' + escapeHtml(ser.name) + '</span>' +
-            '<span class="mono" style="font-weight:600;color:var(--fg);">' + best.val.toFixed(1) + '%</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:6px;color:' + (ser.isTotal ? 'var(--fg)' : 'var(--fg-secondary)') + ';font-weight:' + (ser.isTotal ? '600' : '400') + ';">' +
+              '<span style="width:6px;height:6px;border-radius:50%;background:' + ser.stroke + ';"></span>' +
+              escapeHtml(ser.name) +
+            '</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+              deltaTag +
+              '<span class="mono" style="font-weight:600;color:var(--fg);">' + valStr + '</span>' +
+            '</span>' +
           '</div>';
         });
 
         overlay.innerHTML = overlaySvg;
         overlay.style.display = 'block';
 
-        const dtStr = new Date(hoverT).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-        tt.innerHTML = '<div class="tt-time">' + escapeHtml(dtStr) + '</div>' + rowsHtml;
+        const dtStr = new Date(hoverT).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+        const futureBadge = isFuture
+          ? ('<span class="tt-badge">+' + escapeHtml(formatShortDur(Math.round((hoverT - activeChartGeom.nowT) / 1000))) + '</span>')
+          : '';
+        tt.innerHTML = '<div class="tt-time"><span>' + escapeHtml(dtStr) + '</span>' + futureBadge + '</div>' + rowsHtml;
         tt.style.display = 'block';
 
         const stageRect = stage.getBoundingClientRect();
         const pxLeft = ev.clientX - stageRect.left;
-        const ttWidth = tt.offsetWidth || 160;
-        const leftPos = (pxLeft + ttWidth + 18 > stageRect.width) ? Math.max(6, pxLeft - ttWidth - 14) : (pxLeft + 14);
+        const ttWidth = tt.offsetWidth || 196;
+        const leftPos = (pxLeft + ttWidth + 20 > stageRect.width) ? Math.max(6, pxLeft - ttWidth - 14) : (pxLeft + 14);
         tt.style.left = leftPos.toFixed(0) + 'px';
       };
 
+      function finishBrush(ev) {
+        if (dragStartSvgX === null) return;
+        const endX = clientToSvgX(ev.clientX);
+        const wasBrush = isDraggingBrush;
+        const startX = dragStartSvgX;
+        dragStartSvgX = null;
+        isDraggingBrush = false;
+        brushEl.style.display = 'none';
+        if (wasBrush && Math.abs(endX - startX) > 10) {
+          const t1 = svgXToTime(Math.min(startX, endX));
+          const t2 = svgXToTime(Math.max(startX, endX));
+          if (t2 - t1 >= 120000) {
+            chartZoom = { minT: t1, maxT: t2 };
+            renderChart();
+          }
+        }
+      }
+
+      svgEl.onpointerup = finishBrush;
+      svgEl.onpointercancel = () => {
+        dragStartSvgX = null;
+        isDraggingBrush = false;
+        brushEl.style.display = 'none';
+      };
+
       svgEl.onpointerleave = () => {
-        overlay.style.display = 'none';
-        tt.style.display = 'none';
+        if (!isDraggingBrush) {
+          overlay.style.display = 'none';
+          tt.style.display = 'none';
+        }
       };
     }
 
