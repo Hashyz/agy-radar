@@ -99,6 +99,9 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       claude_weekly REAL,
       remaining_credits INTEGER NOT NULL DEFAULT 0,
       sync_trigger TEXT NOT NULL DEFAULT 'prompt',
+      operator_name TEXT NOT NULL DEFAULT '',
+      device_key TEXT NOT NULL DEFAULT '',
+      model_name TEXT NOT NULL DEFAULT '',
       FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_snapshots_room_time ON usage_snapshots(room_id, recorded_at)`,
@@ -125,6 +128,9 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE usage_snapshots ADD COLUMN sync_trigger TEXT NOT NULL DEFAULT 'prompt'`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE usage_snapshots ADD COLUMN operator_name TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE usage_snapshots ADD COLUMN device_key TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE usage_snapshots ADD COLUMN model_name TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   schemaInitialized = true;
 }
 
@@ -996,19 +1002,22 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       .bind(targetMember.id)
       .first<SnapshotRow>();
 
+    const operatorHandoff =
+      Boolean(claimedOrUsed && lastSnap && lastSnap.operator_name && lastSnap.operator_name !== usedByName);
     const changedSignificantly =
       !lastSnap ||
-      Math.abs((fracs.gemini5h ?? 1) - (lastSnap.gemini_5h ?? 1)) >= 0.005 ||
-      Math.abs((fracs.geminiWeekly ?? 1) - (lastSnap.gemini_weekly ?? 1)) >= 0.005 ||
-      Math.abs((fracs.claude5h ?? 1) - (lastSnap.claude_5h ?? 1)) >= 0.005 ||
-      Math.abs((fracs.claudeWeekly ?? 1) - (lastSnap.claude_weekly ?? 1)) >= 0.005 ||
+      operatorHandoff ||
+      Math.abs((fracs.gemini5h ?? 1) - (lastSnap.gemini_5h ?? 1)) >= 0.002 ||
+      Math.abs((fracs.geminiWeekly ?? 1) - (lastSnap.gemini_weekly ?? 1)) >= 0.002 ||
+      Math.abs((fracs.claude5h ?? 1) - (lastSnap.claude_5h ?? 1)) >= 0.002 ||
+      Math.abs((fracs.claudeWeekly ?? 1) - (lastSnap.claude_weekly ?? 1)) >= 0.002 ||
       remainingCredits !== lastSnap.remaining_credits;
 
     if (changedSignificantly && nextGroups.length > 0) {
       await env.DB.prepare(
         `INSERT INTO usage_snapshots
-         (member_id, room_id, recorded_at, gemini_5h, gemini_weekly, claude_5h, claude_weekly, remaining_credits, sync_trigger)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (member_id, room_id, recorded_at, gemini_5h, gemini_weekly, claude_5h, claude_weekly, remaining_credits, sync_trigger, operator_name, device_key, model_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
           targetMember.id,
@@ -1019,7 +1028,10 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           fracs.claude5h,
           fracs.claudeWeekly,
           remainingCredits,
-          syncTrigger
+          syncTrigger,
+          usedByName,
+          deviceKey,
+          nextLastModel
         )
         .run();
     }
@@ -1435,6 +1447,188 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       };
     });
 
+    // Build Cross-Account Per-Operator Burn Attribution + Historical Backfill
+    const opNames: string[] = [];
+    const opIdxMap = new Map<string, number>();
+    const getOpIdx = (name: string): number => {
+      const clean = (name || 'Unknown').trim() || 'Unknown';
+      let idx = opIdxMap.get(clean);
+      if (idx === undefined) {
+        idx = opNames.length;
+        opNames.push(clean);
+        opIdxMap.set(clean, idx);
+      }
+      return idx;
+    };
+
+    const acctLabels: string[] = [];
+    const acctIdxMap = new Map<string, number>();
+    const getAcctIdx = (id: string, label: string): number => {
+      let idx = acctIdxMap.get(id);
+      if (idx === undefined) {
+        idx = acctLabels.length;
+        acctLabels.push(label);
+        acctIdxMap.set(id, idx);
+      }
+      return idx;
+    };
+
+    const modelNames: string[] = [];
+    const modelIdxMap = new Map<string, number>();
+    const getModelIdx = (mod: string): number => {
+      const clean = (mod || '').trim() || 'Gemini';
+      let idx = modelIdxMap.get(clean);
+      if (idx === undefined) {
+        idx = modelNames.length;
+        modelNames.push(clean);
+        modelIdxMap.set(clean, idx);
+      }
+      return idx;
+    };
+
+    const opLiveMap = new Map<
+      string,
+      {
+        name: string;
+        isOnline: boolean;
+        isLiveNow: boolean;
+        currentAccounts: string[];
+        lastAccount: string;
+        lastActiveAt: number;
+      }
+    >();
+
+    // Seed operator roster & live presence from all visible cards' used_by sessions
+    const rowById = new Map<string, MemberRow>();
+    for (const r of visibleBoardRows) rowById.set(r.id, r);
+
+    for (const em of enrichedMembers) {
+      if (em.effectiveHidden || !em.hasSynced) continue;
+      getAcctIdx(em.id, em.displayName);
+      const rawRow = rowById.get(em.id);
+      const sessList = parseUsedBy(rawRow?.used_by_json);
+      for (const s of sessList) {
+        getOpIdx(s.userName);
+        const cur = opLiveMap.get(s.userName) || {
+          name: s.userName,
+          isOnline: false,
+          isLiveNow: false,
+          currentAccounts: [],
+          lastAccount: em.displayName,
+          lastActiveAt: 0,
+        };
+        const activeHere =
+          !em.isNoSync &&
+          s.isSignedIn &&
+          s.lastActiveAt > 0 &&
+          now - s.lastActiveAt < ACTIVE_OPERATOR_WINDOW_MS;
+        if (activeHere) {
+          cur.isOnline = true;
+          if (now - s.lastActiveAt < LIVE_PULSE_WINDOW_MS) cur.isLiveNow = true;
+          if (!cur.currentAccounts.includes(em.displayName)) {
+            cur.currentAccounts.push(em.displayName);
+          }
+        }
+        if ((s.lastActiveAt || 0) >= cur.lastActiveAt) {
+          cur.lastActiveAt = s.lastActiveAt || em.lastUsedAt || 0;
+          cur.lastAccount = em.displayName;
+        }
+        opLiveMap.set(s.userName, cur);
+      }
+    }
+
+    // Extract lossless positive burn events [t, opIdx, acctIdx, modIdx, g5Pct, gwPct, c5Pct, cwPct, crSpent]
+    const burnEvents: Array<[number, number, number, number, number, number, number, number, number]> = [];
+    for (const em of enrichedMembers) {
+      if (em.effectiveHidden || !em.hasSynced) continue;
+      const rawRow = rowById.get(em.id);
+      const snaps = snapsByMember.get(em.id) || [];
+      if (snaps.length < 2) continue;
+
+      const acctIdx = getAcctIdx(em.id, em.displayName);
+      const sessionsAsc = parseUsedBy(rawRow?.used_by_json).sort(
+        (a, b) => (a.lastActiveAt || 0) - (b.lastActiveAt || 0)
+      );
+
+      const resolveOp = (snap: SnapshotRow): string => {
+        if (snap.operator_name && snap.operator_name.trim()) {
+          return snap.operator_name.trim();
+        }
+        if (sessionsAsc.length === 1) return sessionsAsc[0].userName;
+        if (sessionsAsc.length >= 2) {
+          const match = sessionsAsc.find(
+            (s) => (s.lastActiveAt || 0) >= snap.recorded_at - 10 * 60 * 1000
+          );
+          return match ? match.userName : sessionsAsc[sessionsAsc.length - 1].userName;
+        }
+        return em.displayName || 'Operator';
+      };
+
+      for (let i = 1; i < snaps.length; i++) {
+        const prev = snaps[i - 1];
+        const curr = snaps[i];
+        const g5 =
+          prev.gemini_5h !== null && curr.gemini_5h !== null && prev.gemini_5h - curr.gemini_5h > 0.0005
+            ? Math.round((prev.gemini_5h - curr.gemini_5h) * 1000) / 10
+            : 0;
+        const gw =
+          prev.gemini_weekly !== null && curr.gemini_weekly !== null && prev.gemini_weekly - curr.gemini_weekly > 0.0005
+            ? Math.round((prev.gemini_weekly - curr.gemini_weekly) * 1000) / 10
+            : 0;
+        const c5 =
+          prev.claude_5h !== null && curr.claude_5h !== null && prev.claude_5h - curr.claude_5h > 0.0005
+            ? Math.round((prev.claude_5h - curr.claude_5h) * 1000) / 10
+            : 0;
+        const cw =
+          prev.claude_weekly !== null && curr.claude_weekly !== null && prev.claude_weekly - curr.claude_weekly > 0.0005
+            ? Math.round((prev.claude_weekly - curr.claude_weekly) * 1000) / 10
+            : 0;
+        const cr =
+          prev.remaining_credits > curr.remaining_credits
+            ? prev.remaining_credits - curr.remaining_credits
+            : 0;
+
+        if (g5 > 0 || gw > 0 || c5 > 0 || cw > 0 || cr > 0) {
+          const opName = resolveOp(curr);
+          const modName = (curr.model_name && curr.model_name.trim()) || em.lastModel || 'Gemini';
+          const oIdx = getOpIdx(opName);
+          const mIdx = getModelIdx(modName);
+          burnEvents.push([curr.recorded_at, oIdx, acctIdx, mIdx, g5, gw, c5, cw, cr]);
+
+          if (!opLiveMap.has(opName)) {
+            opLiveMap.set(opName, {
+              name: opName,
+              isOnline: false,
+              isLiveNow: false,
+              currentAccounts: [],
+              lastAccount: em.displayName,
+              lastActiveAt: curr.recorded_at,
+            });
+          }
+        }
+      }
+    }
+    burnEvents.sort((a, b) => a[0] - b[0]);
+
+    const operatorTelemetry = {
+      operators: opNames,
+      accounts: acctLabels,
+      models: modelNames,
+      roster: opNames.map(
+        (n) =>
+          opLiveMap.get(n) || {
+            name: n,
+            isOnline: false,
+            isLiveNow: false,
+            currentAccounts: [],
+            lastAccount: '',
+            lastActiveAt: 0,
+          }
+      ),
+      // Compact tuple format: [timestamp, opIdx, acctIdx, modelIdx, g5BurnPct, gwBurnPct, c5BurnPct, cwBurnPct, creditsSpent]
+      events: burnEvents,
+    };
+
     return jsonResponse({
       ok: true,
       serverTime: now,
@@ -1444,6 +1638,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         deduplicatedGemini5hTotalPct: poolRes.deduplicatedGemini5hTotalPct,
         deduplicatedGeminiWeeklyAvgPct: poolRes.deduplicatedGeminiWeeklyAvgPct,
       },
+      operatorTelemetry,
       room: {
         id: room.id,
         name: room.name,

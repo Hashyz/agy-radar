@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS usage_snapshots (
   claude_weekly REAL,
   remaining_credits INTEGER NOT NULL DEFAULT 0,
   sync_trigger TEXT NOT NULL DEFAULT 'prompt',
+  operator_name TEXT NOT NULL DEFAULT '',
+  device_key TEXT NOT NULL DEFAULT '',
+  model_name TEXT NOT NULL DEFAULT '',
   FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
 );
 

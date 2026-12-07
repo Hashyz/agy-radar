@@ -91,4 +91,7 @@ export interface SnapshotRow {
   claude_weekly: number | null;
   remaining_credits: number;
   sync_trigger?: string;
+  operator_name?: string;
+  device_key?: string;
+  model_name?: string;
 }

@@ -351,7 +351,94 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
 
   const activeMetas = metas.filter((s) => !s.muted);
 
-  if (sideChartMode === 'vel') {
+  let legHtml = '';
+  let userFooterHtml = '';
+
+  if (sideChartMode === 'users') {
+    const ot = currentState?.roomData?.operatorTelemetry || { operators: [], accounts: [], events: [] };
+    const opNames = ot.operators || [];
+    const acctNames = ot.accounts || [];
+    const byOp = opNames.map((name, idx) => ({
+      id: `sop_${idx}`,
+      name,
+      stroke: SIDE_PALETTE[idx % SIDE_PALETTE.length],
+      tot: 0,
+      accts: new Set(),
+      evs: [],
+      muted: sideMutedIds.has(`sop_${idx}`),
+    }));
+    let squadTot = 0;
+    for (const ev of ot.events || []) {
+      const [t, oIdx, aIdx, , g5] = ev;
+      if (t < winFloor || t > nowT || !g5 || g5 <= 0) continue;
+      const op = byOp[oIdx];
+      if (!op) continue;
+      op.tot += g5;
+      squadTot += g5;
+      if (acctNames[aIdx]) op.accts.add(acctNames[aIdx]);
+      op.evs.push({ t, val: g5 });
+    }
+    const rankedOps = byOp.filter((o) => o.tot > 0).sort((a, b) => b.tot - a.tot);
+    const activeOps = rankedOps.filter((o) => !o.muted);
+    let maxCum = 20;
+    activeOps.forEach((o) => { if (o.tot > maxCum) maxCum = o.tot; });
+    const niceMax = Math.ceil((maxCum * 1.16) / 10) * 10;
+    const toY = (v) => padT + (1 - Math.max(0, Math.min(niceMax, v)) / niceMax) * plotH;
+
+    [0, Math.round(niceMax * 0.5), niceMax].forEach((yv) => {
+      const y = toY(yv).toFixed(1);
+      grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1c1c21" stroke-width="1" />`;
+      grid += `<text x="${padL - 4}" y="${Number(y) + 3}" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="8.5" text-anchor="end">${yv}%</text>`;
+    });
+
+    activeOps.forEach((op, idx) => {
+      const nodes = [{ t: minT, val: 0 }];
+      let run = 0;
+      for (const e of op.evs) {
+        const prevT = nodes[nodes.length - 1].t;
+        if (e.t - prevT > 25 * 60000) nodes.push({ t: Math.max(prevT + 1000, e.t - 10 * 60000), val: run });
+        run += e.val;
+        nodes.push({ t: e.t, val: run });
+      }
+      if (nowT > nodes[nodes.length - 1].t + 1000) nodes.push({ t: nowT, val: run });
+      const sp = buildSideMonotoneSpline(nodes, toX, toY, niceMax);
+      if (!sp) return;
+      const gid = `sideUsrGrad_${idx}`;
+      defs += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${op.stroke}" stop-opacity="0.22"/><stop offset="100%" stop-color="${op.stroke}" stop-opacity="0"/></linearGradient>`;
+      if (sp.pts.length > 1 && sp.areaD) body += `<path d="${sp.areaD}" fill="url(#${gid})" />`;
+      body += `<path d="${sp.lineD}" fill="none" stroke="${op.stroke}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />`;
+      const endPt = sp.pts[sp.pts.length - 1];
+      body += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="2.3" fill="${op.stroke}" />`;
+      evalSeries.push({ name: op.name, stroke: op.stroke, unit: '%', toY, evalAt: sp.evalAt });
+    });
+
+    legHtml = rankedOps
+      .map((o) => {
+        const share = squadTot > 0 ? Math.round((o.tot / squadTot) * 100) : 0;
+        return `<span class="sp-leg-pill ${o.muted ? 'muted' : ''}" data-side-leg="${escapeHtml(o.id)}" title="Used ${escapeHtml(Array.from(o.accts).join(', ') || 'account')}">
+          <span style="width:7px;height:2.5px;border-radius:1px;background:${o.stroke};"></span>
+          <span>${escapeHtml(o.name)}</span>
+          <span class="mono" style="color:var(--fg-muted);">${o.tot.toFixed(0)}% (${share}%)</span>
+        </span>`;
+      })
+      .join('');
+
+    // Optimal Next Account advisor line
+    const candidates = synced
+      .map((m) => {
+        const g5 = getSideLivePct(m, 'g5', elapsedSec) ?? 0;
+        const occOther = Boolean(m.isOnline && m.activeUsers?.length && !m.isSelf);
+        return { name: m.displayName, g5, occOther, score: g5 - (occOther ? 30 : 0) };
+      })
+      .sort((a, b) => b.score - a.score);
+    if (candidates[0]) {
+      const b = candidates[0];
+      userFooterHtml = `<div style="margin-top:7px;padding-top:6px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--fg-muted);">
+        <span>Best Next Pool</span>
+        <span class="mono" style="color:#6ee7b7;">${escapeHtml(b.name)} · ${Math.round(b.g5)}%${b.occOther ? '' : ' (free)'}</span>
+      </div>`;
+    }
+  } else if (sideChartMode === 'vel') {
     const bucketCount = 18;
     const bucketMs = span / bucketCount;
     const buckets = Array.from({ length: bucketCount }, (_, k) => ({
@@ -444,23 +531,26 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
 
   activeSidePlot = { W, H, padL, padR, padT, plotW, plotH, minT, span, series: evalSeries };
 
-  const legHtml = metas
-    .map(
-      (s) => `<span class="sp-leg-pill ${s.muted ? 'muted' : ''}" data-side-leg="${escapeHtml(s.id)}">
-        <span style="width:7px;height:2.5px;border-radius:1px;background:${s.stroke};"></span>
-        <span>${escapeHtml(s.name)}</span>
-        ${s.liveVal !== null && sideChartMode !== 'vel' ? `<span class="mono" style="color:var(--fg-muted);">${Math.round(s.liveVal)}%</span>` : ''}
-      </span>`
-    )
-    .join('');
+  if (sideChartMode !== 'users') {
+    legHtml = metas
+      .map(
+        (s) => `<span class="sp-leg-pill ${s.muted ? 'muted' : ''}" data-side-leg="${escapeHtml(s.id)}">
+          <span style="width:7px;height:2.5px;border-radius:1px;background:${s.stroke};"></span>
+          <span>${escapeHtml(s.name)}</span>
+          ${s.liveVal !== null && sideChartMode !== 'vel' ? `<span class="mono" style="color:var(--fg-muted);">${Math.round(s.liveVal)}%</span>` : ''}
+        </span>`
+      )
+      .join('');
+  }
 
   return `<div class="card spotlight-box">
     <div class="sp-chart-head">
-      <span class="sp-chart-title">24h Telemetry</span>
+      <span class="sp-chart-title">${sideChartMode === 'users' ? '24h User Burn' : '24h Telemetry'}</span>
       <div class="seg-group">
         <button class="seg-btn ${sideChartMode === 'g5' ? 'active' : ''}" data-side-cm="g5">5h</button>
         <button class="seg-btn ${sideChartMode === 'gw' ? 'active' : ''}" data-side-cm="gw">Wk</button>
         <button class="seg-btn ${sideChartMode === 'vel' ? 'active' : ''}" data-side-cm="vel">%/h</button>
+        <button class="seg-btn ${sideChartMode === 'users' ? 'active' : ''}" data-side-cm="users">Users</button>
       </div>
     </div>
     <div class="sp-leg">${legHtml}</div>
@@ -471,6 +561,7 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
       ${body}
       <g id="spScrubGroup" style="display:none;pointer-events:none;"></g>
     </svg>
+    ${userFooterHtml}
   </div>`;
 }
 

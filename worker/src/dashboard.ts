@@ -1046,6 +1046,245 @@ export function handleDashboardHtml(url?: URL): Response {
       padding-bottom: 6px !important;
     }
 
+    /* Operator & Squad Analysis Suite */
+    .analysis-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .advisor-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .adv-card {
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .adv-kicker {
+      font-size: 10.5px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--fg-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .adv-badge {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 1.5px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+      border: 1px solid rgba(16, 185, 129, 0.36);
+      background: rgba(16, 185, 129, 0.09);
+      color: #6ee7b7;
+    }
+    .adv-badge.sky {
+      border-color: rgba(56, 189, 248, 0.36);
+      background: rgba(56, 189, 248, 0.09);
+      color: #7dd3fc;
+    }
+    .adv-badge.amber {
+      border-color: rgba(245, 158, 11, 0.36);
+      background: rgba(245, 158, 11, 0.09);
+      color: #fcd34d;
+    }
+    .adv-headline {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--fg);
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .adv-headline .mono-accent {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+    .adv-sub {
+      font-size: 11.5px;
+      color: var(--fg-muted);
+      line-height: 1.45;
+    }
+
+    .ana-panel {
+      border-radius: 8px;
+      padding: 16px 18px;
+    }
+    .ana-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .ana-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+    .ana-sub {
+      font-size: 11.5px;
+      color: var(--fg-subtle);
+      margin-top: 2px;
+    }
+
+    .op-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .op-item {
+      padding: 12px 14px;
+      border-radius: 6px;
+      background: rgba(9, 9, 11, 0.6);
+      border: 1px solid var(--border-subtle);
+    }
+    .op-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 9px;
+    }
+    .op-ident {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .op-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--fg);
+    }
+    .op-where {
+      font-size: 11.5px;
+      color: var(--fg-muted);
+    }
+    .op-kpis {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--fg-muted);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .op-kpis b {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .op-stack-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 4px;
+      background: #17171c;
+      overflow: hidden;
+      display: flex;
+      gap: 1.5px;
+      margin-bottom: 8px;
+    }
+    .op-stack-seg {
+      height: 100%;
+      transition: width 0.4s var(--ease-out);
+    }
+    .op-breakdown-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11px;
+    }
+    .op-chips {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .op-chip {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--fg-secondary);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1.5px 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .op-chip-muted {
+      color: var(--fg-muted);
+      background: transparent;
+      border-color: var(--border-subtle);
+    }
+
+    /* 24h Coding Rhythm Heatmap */
+    .hm-scroll {
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .hm-table {
+      min-width: 620px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .hm-row {
+      display: grid;
+      grid-template-columns: 110px repeat(24, minmax(18px, 1fr));
+      gap: 3px;
+      align-items: center;
+    }
+    .hm-label {
+      font-size: 11.5px;
+      color: var(--fg-secondary);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-right: 8px;
+    }
+    .hm-label.total {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .hm-cell {
+      height: 20px;
+      border-radius: 3px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .hm-cell:hover {
+      transform: scale(1.12);
+      border-color: rgba(255, 255, 255, 0.45);
+      z-index: 3;
+    }
+    .hm-hour-lbl {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--fg-subtle);
+      text-align: center;
+      padding-top: 2px;
+    }
+
     /* Modals */
     .modal-backdrop {
       position: fixed;
@@ -1239,14 +1478,28 @@ export function handleDashboardHtml(url?: URL): Response {
             <svg class="svg-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
             <span>Table</span>
           </button>
+          <button class="seg-btn" id="viewBtnAnalysis" onclick="setViewMode('analysis')">
+            <svg class="svg-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+            <span>Analysis</span>
+          </button>
         </div>
 
-        <div class="toolbar-right">
+        <div class="toolbar-right" id="toolbarSortWrap">
           <span class="toolbar-label">Sort</span>
           <div class="seg-group">
             <button class="seg-btn" id="sortBtnBest" onclick="setSortMode('best5h')">Best 5h</button>
             <button class="seg-btn" id="sortBtnRecent" onclick="setSortMode('recent')">Recent</button>
             <button class="seg-btn" id="sortBtnName" onclick="setSortMode('name')">Name</button>
+          </div>
+        </div>
+
+        <div class="toolbar-right" id="toolbarAnalysisWrap" style="display:none;">
+          <span class="toolbar-label">Window</span>
+          <div class="seg-group" id="anaRangeGroup">
+            <button class="seg-btn" data-ana-range="6h" onclick="setChartRange('6h')">6h</button>
+            <button class="seg-btn" data-ana-range="24h" onclick="setChartRange('24h')">24h</button>
+            <button class="seg-btn" data-ana-range="7d" onclick="setChartRange('7d')">7d</button>
+            <button class="seg-btn" data-ana-range="all" onclick="setChartRange('all')">All</button>
           </div>
         </div>
       </div>
@@ -1261,6 +1514,7 @@ export function handleDashboardHtml(url?: URL): Response {
               <button class="seg-btn active" id="cmBtnHeadroom" onclick="setChartMode('headroom')">Headroom (%)</button>
               <button class="seg-btn" id="cmBtnCapacity" onclick="setChartMode('capacity')">Squad Capacity</button>
               <button class="seg-btn" id="cmBtnVelocity" onclick="setChartMode('velocity')">Burn Velocity</button>
+              <button class="seg-btn" id="cmBtnUsers" onclick="setChartMode('users')">User Burn</button>
             </div>
           </div>
           <div class="chart-controls">
@@ -1591,10 +1845,19 @@ export function handleDashboardHtml(url?: URL): Response {
     });
 
     function setViewMode(mode) {
-      viewMode = mode === 'table' ? 'table' : 'cards';
+      const prev = viewMode;
+      viewMode = (mode === 'table' || mode === 'analysis') ? mode : 'cards';
       localStorage.setItem('agy_view_mode', viewMode);
       playEntranceNext = true;
+      if (viewMode === 'analysis' && chartMode !== 'users') {
+        chartMode = 'users';
+        localStorage.setItem('agy_chart_mode', 'users');
+      } else if (prev === 'analysis' && viewMode !== 'analysis' && chartMode === 'users') {
+        chartMode = 'headroom';
+        localStorage.setItem('agy_chart_mode', 'headroom');
+      }
       renderDashboard();
+      renderChart();
     }
 
     function setSortMode(mode) {
@@ -2171,6 +2434,17 @@ export function handleDashboardHtml(url?: URL): Response {
 
       document.getElementById('viewBtnCards').classList.toggle('active', viewMode === 'cards');
       document.getElementById('viewBtnTable').classList.toggle('active', viewMode === 'table');
+      const vAnaBtn = document.getElementById('viewBtnAnalysis');
+      if (vAnaBtn) vAnaBtn.classList.toggle('active', viewMode === 'analysis');
+      const sortWrapEl = document.getElementById('toolbarSortWrap');
+      const anaWrapEl = document.getElementById('toolbarAnalysisWrap');
+      if (sortWrapEl) sortWrapEl.style.display = viewMode === 'analysis' ? 'none' : 'flex';
+      if (anaWrapEl) {
+        anaWrapEl.style.display = viewMode === 'analysis' ? 'flex' : 'none';
+        anaWrapEl.querySelectorAll('[data-ana-range]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-ana-range') === chartRangeKey);
+        });
+      }
       document.getElementById('sortBtnBest').classList.toggle('active', sortMode === 'best5h');
       document.getElementById('sortBtnRecent').classList.toggle('active', sortMode === 'recent');
       document.getElementById('sortBtnName').classList.toggle('active', sortMode === 'name');
@@ -2444,6 +2718,13 @@ export function handleDashboardHtml(url?: URL): Response {
         '</div>';
       }
 
+      if (viewMode === 'analysis') {
+        document.getElementById('accountsViewport').innerHTML = renderOperatorAnalysis(visibleMembers, elapsedSec, doEntrance);
+        document.getElementById('hiddenGridWrap').innerHTML = '';
+        window.updateSpotlightCoordinates();
+        return;
+      }
+
       if (viewMode === 'table') {
         document.getElementById('accountsViewport').innerHTML = renderTable(visibleMembers, false);
       } else {
@@ -2479,7 +2760,7 @@ export function handleDashboardHtml(url?: URL): Response {
     function setChartMode(mode) {
       chartMode = mode;
       localStorage.setItem('agy_chart_mode', mode);
-      if (mode !== 'headroom' && chartMetric === 'cr') {
+      if (mode !== 'headroom' && mode !== 'users' && chartMetric === 'cr') {
         chartMetric = 'g5';
         localStorage.setItem('agy_chart_metric', 'g5');
       }
@@ -2489,6 +2770,7 @@ export function handleDashboardHtml(url?: URL): Response {
     function setChartMetric(metric) {
       chartMetric = metric;
       localStorage.setItem('agy_chart_metric', metric);
+      if (viewMode === 'analysis') renderDashboard();
       renderChart();
     }
 
@@ -2496,7 +2778,402 @@ export function handleDashboardHtml(url?: URL): Response {
       chartRangeKey = rk;
       chartZoom = null;
       localStorage.setItem('agy_chart_range', rk);
+      if (viewMode === 'analysis') renderDashboard();
       renderChart();
+    }
+
+    const METRIC_TUPLE_IDX = { g5: 4, gw: 5, c5: 6, cw: 7, cr: 8 };
+
+    function computeOperatorSlice(windowFloorT, maxCutoffT, metricKey) {
+      const ot = (roomData && roomData.operatorTelemetry) || { operators: [], accounts: [], models: [], roster: [], events: [] };
+      const tIdx = METRIC_TUPLE_IDX[metricKey] || 4;
+      const opNames = ot.operators || [];
+      const acctNames = ot.accounts || [];
+      const modNames = ot.models || [];
+      const roster = ot.roster || [];
+      const allEv = ot.events || [];
+
+      const byOp = opNames.map((name, idx) => {
+        const rInfo = roster[idx] || { name, isOnline: false, isLiveNow: false, currentAccounts: [], lastAccount: '', lastActiveAt: 0 };
+        return {
+          idx,
+          id: 'op_' + idx,
+          name,
+          stroke: CHART_PALETTE[idx % CHART_PALETTE.length],
+          isOnline: Boolean(rInfo.isOnline),
+          isLiveNow: Boolean(rInfo.isLiveNow),
+          currentAccounts: rInfo.currentAccounts || [],
+          lastAccount: rInfo.lastAccount || '',
+          lastActiveAt: rInfo.lastActiveAt || 0,
+          totalPrimary: 0,
+          totalG5: 0,
+          totalGw: 0,
+          totalCr: 0,
+          burstCount: 0,
+          byAcct: {},
+          byModel: {},
+          hourly24: new Array(24).fill(0),
+          hourlyAccts: Array.from({ length: 24 }, () => new Set()),
+          timelineEvents: []
+        };
+      });
+
+      const squadHourly24 = new Array(24).fill(0);
+      let squadTotalPrimary = 0;
+      let earliestEventT = Infinity;
+
+      for (let i = 0; i < allEv.length; i++) {
+        const ev = allEv[i];
+        const t = ev[0];
+        if (t < windowFloorT || t > maxCutoffT) continue;
+        const oIdx = ev[1];
+        const aIdx = ev[2];
+        const mIdx = ev[3];
+        const val = Number(ev[tIdx] || 0);
+        const g5 = Number(ev[4] || 0);
+        const gw = Number(ev[5] || 0);
+        const cr = Number(ev[8] || 0);
+
+        const opObj = byOp[oIdx];
+        if (!opObj) continue;
+        if (t < earliestEventT) earliestEventT = t;
+
+        const aName = acctNames[aIdx] || 'Account';
+        const mName = modNames[mIdx] || 'Gemini';
+
+        opObj.totalG5 += g5;
+        opObj.totalGw += gw;
+        opObj.totalCr += cr;
+
+        if (val > 0) {
+          opObj.totalPrimary += val;
+          squadTotalPrimary += val;
+          opObj.burstCount += 1;
+          opObj.byAcct[aName] = (opObj.byAcct[aName] || 0) + val;
+          opObj.byModel[mName] = (opObj.byModel[mName] || 0) + val;
+          opObj.timelineEvents.push({ t, val, acct: aName, mod: mName });
+
+          const hr = new Date(t).getHours();
+          opObj.hourly24[hr] += val;
+          opObj.hourlyAccts[hr].add(aName);
+          squadHourly24[hr] += val;
+        }
+      }
+
+      const sortedOps = [...byOp]
+        .filter(o => o.totalPrimary > 0 || o.totalG5 > 0 || o.isOnline || o.lastActiveAt > 0)
+        .sort((a, b) => (b.totalPrimary - a.totalPrimary) || (b.totalG5 - a.totalG5) || ((b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0)));
+
+      return {
+        ops: sortedOps,
+        acctNames,
+        squadHourly24,
+        squadTotalPrimary,
+        earliestEventT
+      };
+    }
+
+    function computeSmartRotationAdvisor(visibleMembers, elapsedSec, slice, windowSpanMs) {
+      const synced = visibleMembers.filter(m => m.hasSynced);
+      if (synced.length === 0) return null;
+
+      const lowThreshPct = Math.round(((roomData.room && roomData.room.lowThreshold) || 0.15) * 100);
+      const candidates = synced.map((m, idx) => {
+        const live = getMemberLiveMetric(m, 'g5', elapsedSec);
+        const g5Pct = live.val !== null ? live.val : 0;
+        const resetSec = live.resetSec || 0;
+        const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
+        const occupiedByOther = Boolean(m.isOnline && activeUsers.length > 0 && !m.isSelf);
+        const tier = m.planOverride || (m.pool && m.pool.planTier !== 'Unknown' ? m.pool.planTier : '');
+        const isExpiringBonus = !occupiedByOther && g5Pct >= Math.max(18, lowThreshPct + 3) && resetSec > 0 && resetSec <= 4500;
+        const isImminentReset = g5Pct < 25 && resetSec > 0 && resetSec <= 2400;
+
+        // Dispatch score: prioritize free expiring headroom (<75m to reset), then collision-free high headroom
+        let score = g5Pct;
+        if (isExpiringBonus) score += 55;
+        if (occupiedByOther) score -= 32;
+        if (m.userCollision) score -= 50;
+        if (tier === 'Ultra') score += 4;
+
+        return {
+          m,
+          name: m.displayName,
+          tier,
+          g5Pct,
+          resetSec,
+          activeUsers,
+          occupiedByOther,
+          isExpiringBonus,
+          isImminentReset,
+          score,
+          color: CHART_PALETTE[idx % CHART_PALETTE.length]
+        };
+      });
+
+      candidates.sort((a, b) => b.score - a.score);
+      const best = candidates[0];
+      const imminent = candidates.filter(c => c.m.id !== best.m.id && c.isImminentReset).sort((a, b) => a.resetSec - b.resetSec)[0] || null;
+
+      let reasonBadge = 'OPTIMAL POOL';
+      let badgeCls = '';
+      let subAdvice = '';
+      if (best.isExpiringBonus) {
+        reasonBadge = 'EXPIRING BONUS';
+        badgeCls = 'amber';
+        subAdvice = Math.round(best.g5Pct) + '% free headroom resets to 100% in ' + formatShortDur(best.resetSec) + ' — burn before reset.';
+      } else if (!best.occupiedByOther) {
+        reasonBadge = 'COLLISION-FREE';
+        badgeCls = '';
+        subAdvice = (best.resetSec > 0 ? ('Resets in ' + formatShortDur(best.resetSec)) : 'Full 5h window ready') +
+          (imminent ? (' · ' + imminent.name + ' resets to 100% in ' + formatShortDur(imminent.resetSec)) : ' · Zero operator contention.');
+      } else {
+        reasonBadge = 'SHARED ACTIVE';
+        badgeCls = 'sky';
+        subAdvice = 'In use by ' + best.activeUsers.join(', ') +
+          (imminent ? (' · ' + imminent.name + ' resets to 100% in ' + formatShortDur(imminent.resetSec)) : ' · Highest remaining 5h pool.');
+      }
+
+      // Squad burn velocity & continuous runway diagnostics
+      const ps = roomData.poolSummary || {};
+      const combinedCapPct = ps.deduplicatedGemini5hTotalPct ?? Math.round(candidates.reduce((s, c) => s + c.g5Pct, 0));
+      const activeHoursSpan = Math.max(0.5, Math.min(windowSpanMs, Date.now() - (Number.isFinite(slice.earliestEventT) ? slice.earliestEventT : (Date.now() - 3600000))) / 3600000);
+      const squadVelHr = slice.squadTotalPrimary / activeHoursSpan;
+
+      // Replenishment rate: each independent pool replenishes 100% every 5h = 20%/h per pool!
+      const poolCount = Math.max(1, ps.distinctPoolCount || candidates.length);
+      const sustainableVelHr = poolCount * 20;
+      let runwayHeadline = 'Sustainable';
+      let runwayBadge = 'SUSTAINABLE';
+      let runwayCls = '';
+      if (squadVelHr <= 0.2) {
+        runwayHeadline = 'Idle / 100% Ready';
+      } else if (squadVelHr <= sustainableVelHr * 0.92) {
+        runwayHeadline = 'Continuous';
+      } else {
+        const netDrainHr = squadVelHr - sustainableVelHr * 0.5;
+        const hrsLeft = combinedCapPct / Math.max(1, netDrainHr);
+        runwayHeadline = '~' + hrsLeft.toFixed(1) + 'h Runway';
+        runwayBadge = hrsLeft < 2.5 ? 'HIGH BURN' : 'ACTIVE PACE';
+        runwayCls = hrsLeft < 2.5 ? 'amber' : 'sky';
+      }
+      const runwaySub = 'Squad burning ' + squadVelHr.toFixed(1) + '%/h vs ' + sustainableVelHr + '%/h 5h-pool recharge capacity.';
+
+      // Top operator & dominant model
+      const topOp = slice.ops[0] || null;
+      const topShare = (topOp && slice.squadTotalPrimary > 0)
+        ? Math.round((topOp.totalPrimary / slice.squadTotalPrimary) * 100)
+        : 0;
+      const modelTotals = {};
+      slice.ops.forEach(o => {
+        Object.entries(o.byModel).forEach(([mName, v]) => {
+          modelTotals[mName] = (modelTotals[mName] || 0) + v;
+        });
+      });
+      const topModelEntry = Object.entries(modelTotals).sort((a, b) => b[1] - a[1])[0];
+
+      return {
+        best,
+        reasonBadge,
+        badgeCls,
+        subAdvice,
+        runwayHeadline,
+        runwayBadge,
+        runwayCls,
+        runwaySub,
+        combinedCapPct,
+        squadVelHr,
+        topOp,
+        topShare,
+        topModel: topModelEntry ? topModelEntry[0] : 'Gemini 4 Carbon'
+      };
+    }
+
+    function renderOperatorAnalysis(visibleMembers, elapsedSec, doEntrance) {
+      const nowT = Date.now();
+      const winMs = RANGE_MS_MAP[chartRangeKey] || RANGE_MS_MAP['24h'];
+      const floorT = chartZoom ? chartZoom.minT : (nowT - winMs);
+      const ceilT = chartZoom ? chartZoom.maxT : nowT;
+      const metricKey = chartMetric || 'g5';
+      const isCr = metricKey === 'cr';
+      const unit = isCr ? ' cr' : '%';
+      const metricNames = {
+        g5: 'Gemini 5h',
+        gw: 'Gemini Weekly',
+        c5: 'Claude / GPT 5h',
+        cw: 'Claude / GPT Weekly',
+        cr: 'AI Credits'
+      };
+
+      const slice = computeOperatorSlice(floorT, ceilT, metricKey);
+      const advisor = computeSmartRotationAdvisor(visibleMembers, elapsedSec, computeOperatorSlice(floorT, ceilT, 'g5'), ceilT - floorT);
+
+      // Account color lookup matching cards
+      const acctColorMap = {};
+      visibleMembers.forEach((m, idx) => {
+        acctColorMap[m.displayName] = CHART_PALETTE[idx % CHART_PALETTE.length];
+      });
+
+      let advisorHtml = '';
+      if (advisor) {
+        const leadHeadline = advisor.topOp && slice.squadTotalPrimary > 0
+          ? (escapeHtml(advisor.topOp.name) + ' <span class="mono-accent" style="color:#7dd3fc;">' + advisor.topShare + '% share</span>')
+          : (slice.ops.length + (slice.ops.length === 1 ? ' Operator' : ' Operators'));
+        const leadSub = 'Total ' + (isCr ? Math.round(slice.squadTotalPrimary) + ' cr' : slice.squadTotalPrimary.toFixed(1) + '%') +
+          ' ' + (metricNames[metricKey] || '5h') + ' consumed · Primary: ' + escapeHtml(advisor.topModel);
+
+        advisorHtml = '<div class="advisor-grid">' +
+          '<div class="adv-card spotlight-box' + (doEntrance ? ' entrance' : '') + '">' +
+            '<div class="adv-kicker"><span>Recommended Next Account</span><span class="adv-badge ' + advisor.badgeCls + '">' + escapeHtml(advisor.reasonBadge) + '</span></div>' +
+            '<div class="adv-headline"><span>' + escapeHtml(advisor.best.name) + '</span><span class="mono-accent">' + Math.round(advisor.best.g5Pct) + '% 5h</span></div>' +
+            '<div class="adv-sub">' + escapeHtml(advisor.subAdvice) + '</div>' +
+          '</div>' +
+          '<div class="adv-card spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.04s;">' +
+            '<div class="adv-kicker"><span>Squad Velocity & Runway</span><span class="adv-badge ' + advisor.runwayCls + '">' + escapeHtml(advisor.runwayBadge) + '</span></div>' +
+            '<div class="adv-headline"><span>' + escapeHtml(advisor.runwayHeadline) + '</span><span class="mono-accent">' + advisor.combinedCapPct + '% pool</span></div>' +
+            '<div class="adv-sub">' + escapeHtml(advisor.runwaySub) + '</div>' +
+          '</div>' +
+          '<div class="adv-card spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.08s;">' +
+            '<div class="adv-kicker"><span>Operator Attribution (' + escapeHtml(chartRangeKey.toUpperCase()) + ')</span><span class="adv-badge sky">' + slice.ops.length + ' TRACKED</span></div>' +
+            '<div class="adv-headline">' + leadHeadline + '</div>' +
+            '<div class="adv-sub">' + leadSub + '</div>' +
+          '</div>' +
+        '</div>';
+      }
+
+      // Panel 2: Operator x Account & Model Attribution Matrix
+      let matrixRowsHtml = '';
+      if (slice.ops.length === 0) {
+        matrixRowsHtml = '<div class="empty-state" style="padding:18px;">No operator burn recorded in this window yet.</div>';
+      } else {
+        const maxOpBurn = Math.max(0.1, ...slice.ops.map(o => o.totalPrimary));
+        matrixRowsHtml = '<div class="op-list">' + slice.ops.map((op) => {
+          const dotCls = op.isOnline ? (op.isLiveNow ? ' online live' : ' online') : '';
+          const whereStr = op.isOnline && op.currentAccounts.length > 0
+            ? ('Active on <b style="color:var(--fg-secondary);font-weight:500;">' + escapeHtml(op.currentAccounts.join(', ')) + '</b>')
+            : (op.lastAccount ? ('Last on ' + escapeHtml(op.lastAccount) + (op.lastActiveAt ? (' · ' + escapeHtml(formatAgoShort(op.lastActiveAt))) : '')) : 'Idle');
+          const sharePct = slice.squadTotalPrimary > 0 ? Math.round((op.totalPrimary / slice.squadTotalPrimary) * 100) : 0;
+          const primaryStr = isCr ? (Math.round(op.totalPrimary) + ' cr') : (op.totalPrimary.toFixed(1) + '%');
+
+          const acctEntries = Object.entries(op.byAcct).sort((a, b) => b[1] - a[1]);
+          const scaleRatio = op.totalPrimary / maxOpBurn;
+          const barSegs = acctEntries.length > 0
+            ? acctEntries.map(([aName, aVal], aIdx) => {
+                const segPct = (aVal / Math.max(0.01, op.totalPrimary)) * (scaleRatio * 100);
+                const segCol = acctColorMap[aName] || CHART_PALETTE[(op.idx + aIdx) % CHART_PALETTE.length];
+                return '<div class="op-stack-seg" style="width:' + Math.max(1.5, segPct).toFixed(1) + '%;background:' + segCol + ';" title="' + escapeHtml(aName + ': ' + (isCr ? Math.round(aVal) + ' cr' : aVal.toFixed(1) + '%')) + '"></div>';
+              }).join('')
+            : '<div class="op-stack-seg" style="width:2%;background:#27272a;"></div>';
+
+          const acctChips = acctEntries.map(([aName, aVal], aIdx) => {
+            const segCol = acctColorMap[aName] || CHART_PALETTE[(op.idx + aIdx) % CHART_PALETTE.length];
+            const valFmt = isCr ? (Math.round(aVal) + ' cr') : (aVal.toFixed(1) + '%');
+            return '<span class="op-chip"><span style="width:6px;height:6px;border-radius:50%;background:' + segCol + ';"></span>' + escapeHtml(aName) + ' <b>' + valFmt + '</b></span>';
+          }).join('');
+
+          const modelChips = Object.entries(op.byModel)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([mName, mVal]) => {
+              const mShare = op.totalPrimary > 0 ? Math.round((mVal / op.totalPrimary) * 100) : 0;
+              return '<span class="op-chip op-chip-muted">' + escapeHtml(mName) + ' · ' + mShare + '%</span>';
+            }).join('');
+
+          return '<div class="op-item">' +
+            '<div class="op-top">' +
+              '<div class="op-ident">' +
+                '<span class="status-dot' + dotCls + '"></span>' +
+                '<span class="op-title">' + escapeHtml(op.name) + '</span>' +
+                '<span class="op-where">' + whereStr + '</span>' +
+              '</div>' +
+              '<div class="op-kpis">' +
+                '<span>Burned <b>' + primaryStr + '</b></span>' +
+                '<span>Share <b>' + sharePct + '%</b></span>' +
+                (!isCr ? ('<span>Weekly <b>' + op.totalGw.toFixed(1) + '%</b></span>') : '') +
+                '<span>Bursts <b>' + op.burstCount + '</b></span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="op-stack-track">' + barSegs + '</div>' +
+            '<div class="op-breakdown-row">' +
+              '<div class="op-chips">' + (acctChips || '<span style="color:var(--fg-subtle);">0% burned in window</span>') + '</div>' +
+              '<div class="op-chips">' + modelChips + '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+
+      // Panel 3: 24-Hour Local Clock Squad Coding Activity Heatmap
+      const maxHrVal = Math.max(0.5, ...slice.squadHourly24);
+      let peakHr = -1, peakVal = 0;
+      slice.squadHourly24.forEach((v, h) => {
+        if (v > peakVal) { peakVal = v; peakHr = h; }
+      });
+      const pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+      const peakStr = peakHr >= 0
+        ? ('Peak Hour: ' + pad2(peakHr) + ':00–' + pad2((peakHr + 1) % 24) + ':00 (' + (isCr ? Math.round(peakVal) + ' cr' : peakVal.toFixed(1) + '%') + ')')
+        : 'Awaiting burn events';
+
+      function buildHeatmapCells(arr, maxRef, whoLabel, acctSets) {
+        return arr.map((v, hr) => {
+          const norm = v <= 0 ? 0 : Math.min(1, v / Math.max(0.5, maxRef));
+          const bg = v <= 0
+            ? '#131317'
+            : ('rgba(16, 185, 129, ' + (0.16 + norm * 0.78).toFixed(2) + ')');
+          const acctsNote = acctSets && acctSets[hr] && acctSets[hr].size > 0
+            ? (' via ' + Array.from(acctSets[hr]).join(', '))
+            : '';
+          const tip = pad2(hr) + ':00–' + pad2((hr + 1) % 24) + ':00 · ' + whoLabel + ': ' +
+            (isCr ? Math.round(v) + ' cr' : v.toFixed(1) + '%') + acctsNote;
+          return '<div class="hm-cell" style="background:' + bg + ';" title="' + escapeHtml(tip) + '"></div>';
+        }).join('');
+      }
+
+      const hourHeaderCells = Array.from({ length: 24 }, (_, hr) =>
+        '<div class="hm-hour-lbl">' + (hr % 2 === 0 ? pad2(hr) : '') + '</div>'
+      ).join('');
+
+      const heatmapHtml = '<div class="hm-scroll">' +
+        '<div class="hm-table">' +
+          '<div class="hm-row">' +
+            '<div class="hm-label total">Squad Total</div>' +
+            buildHeatmapCells(slice.squadHourly24, maxHrVal, 'Squad Total', null) +
+          '</div>' +
+          slice.ops.map(op => {
+            const opMax = Math.max(maxHrVal * 0.65, ...op.hourly24, 0.5);
+            return '<div class="hm-row">' +
+              '<div class="hm-label">' + escapeHtml(op.name) + '</div>' +
+              buildHeatmapCells(op.hourly24, opMax, op.name, op.hourlyAccts) +
+            '</div>';
+          }).join('') +
+          '<div class="hm-row">' +
+            '<div></div>' +
+            hourHeaderCells +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+      return '<div class="analysis-stack">' +
+        advisorHtml +
+        '<div class="ana-panel spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.1s;">' +
+          '<div class="ana-head">' +
+            '<div>' +
+              '<div class="ana-title">Operator × Account & Model Attribution</div>' +
+              '<div class="ana-sub">Cross-account ' + escapeHtml(metricNames[metricKey] || 'Gemini 5h') + ' consumption attributed per person across account switches</div>' +
+            '</div>' +
+            '<span class="mono" style="font-size:11px;color:var(--fg-muted);">Total: <b style="color:var(--fg);">' + (isCr ? Math.round(slice.squadTotalPrimary) + ' cr' : slice.squadTotalPrimary.toFixed(1) + '%') + '</b></span>' +
+          '</div>' +
+          matrixRowsHtml +
+        '</div>' +
+        '<div class="ana-panel spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.14s;">' +
+          '<div class="ana-head">' +
+            '<div>' +
+              '<div class="ana-title">24-Hour Coding Activity Rhythm (Local Time)</div>' +
+              '<div class="ana-sub">Hourly burn intensity distribution across local clock hours (00:00 – 23:00)</div>' +
+            '</div>' +
+            '<span class="mono" style="font-size:11px;color:#6ee7b7;">' + escapeHtml(peakStr) + '</span>' +
+          '</div>' +
+          heatmapHtml +
+        '</div>' +
+      '</div>';
     }
 
     function toggleChartForecast() {
@@ -2507,6 +3184,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
     function resetChartZoom() {
       chartZoom = null;
+      if (viewMode === 'analysis') renderDashboard();
       renderChart();
     }
 
@@ -2889,12 +3567,14 @@ export function handleDashboardHtml(url?: URL): Response {
       const cmH = document.getElementById('cmBtnHeadroom');
       const cmC = document.getElementById('cmBtnCapacity');
       const cmV = document.getElementById('cmBtnVelocity');
+      const cmU = document.getElementById('cmBtnUsers');
       if (cmH) cmH.classList.toggle('active', chartMode === 'headroom');
       if (cmC) cmC.classList.toggle('active', chartMode === 'capacity');
       if (cmV) cmV.classList.toggle('active', chartMode === 'velocity');
+      if (cmU) cmU.classList.toggle('active', chartMode === 'users');
 
       const crBtn = document.getElementById('cmMetricCr');
-      if (crBtn) crBtn.style.display = chartMode === 'headroom' ? '' : 'none';
+      if (crBtn) crBtn.style.display = (chartMode === 'headroom' || chartMode === 'users') ? '' : 'none';
 
       document.querySelectorAll('#chartMetricGroup .seg-btn').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-metric') === chartMetric);
@@ -3001,58 +3681,92 @@ export function handleDashboardHtml(url?: URL): Response {
       const plotH = H - padT - padB;
       const toX = (t) => padL + ((t - minT) / domainSpan) * plotW;
 
-      // Build interactive legend cards
-      const legendHtml = memberSeriesMeta.map((s) => {
-        const vals = s.inWin.map(p => p.val);
-        if (s.liveVal !== null) vals.push(s.liveVal);
-        const minV = vals.length > 0 ? Math.min(...vals) : null;
-        const unit = isCredits ? ' cr' : '%';
-        let statsHtml = '';
-        if (chartMode === 'velocity') {
-          let totalBurned = 0;
-          for (let i = 1; i < s.inWin.length; i++) {
-            const d = s.inWin[i - 1].val - s.inWin[i].val;
-            if (d > 0) totalBurned += d;
+      // Build interactive legend cards (Account-based modes vs Operator-based 'users' mode)
+      const histSpanMs = Math.max(60000, Math.min(nowT, maxT) - minT);
+      let userSliceForChart = null;
+      if (chartMode === 'users') {
+        userSliceForChart = computeOperatorSlice(minT, Math.min(nowT, maxT), chartMetric);
+        const opAllIds = userSliceForChart.ops.map(o => o.id);
+        const opLegHtml = userSliceForChart.ops.map((op) => {
+          const isMuted = hiddenChartIds.has(op.id);
+          const acctsUsedCnt = Object.keys(op.byAcct).length;
+          const totFmt = isCredits ? (Math.round(op.totalPrimary) + ' cr') : (op.totalPrimary.toFixed(1) + '%');
+          const sharePct = userSliceForChart.squadTotalPrimary > 0
+            ? Math.round((op.totalPrimary / userSliceForChart.squadTotalPrimary) * 100)
+            : 0;
+          const stats = '<span>Burned <b>' + totFmt + '</b></span><span>·</span><span>Share <b>' + sharePct + '%</b></span>' +
+            (acctsUsedCnt > 0 ? ('<span>·</span><span>' + acctsUsedCnt + (acctsUsedCnt === 1 ? ' acct' : ' accts') + '</span>') : '');
+          return '<div class="obs-leg-card' + (isMuted ? ' muted' : '') + '" ' +
+            'data-leg-id="' + escapeHtml(op.id) + '" ' +
+            'title="Click to toggle · Double-click or Alt+Click to solo">' +
+            '<span class="obs-leg-swatch" style="background:' + op.stroke + ';"></span>' +
+            '<span class="obs-leg-name">' + escapeHtml(op.name) + '</span>' +
+            '<span class="obs-leg-stats">' + stats + '</span>' +
+          '</div>';
+        }).join('');
+        const legRoot = document.getElementById('chartLegend');
+        legRoot.innerHTML = opLegHtml;
+        legRoot.querySelectorAll('.obs-leg-card').forEach((cardEl) => {
+          const lid = cardEl.getAttribute('data-leg-id') || '';
+          cardEl.onmouseenter = () => setChartHoverSeries(lid);
+          cardEl.onmouseleave = () => setChartHoverSeries('');
+          cardEl.onclick = (ev) => toggleLegendSeries(ev, lid, opAllIds);
+          cardEl.ondblclick = (ev) => {
+            ev.preventDefault();
+            soloLegendSeries(lid, opAllIds);
+          };
+        });
+      } else {
+        const legendHtml = memberSeriesMeta.map((s) => {
+          const vals = s.inWin.map(p => p.val);
+          if (s.liveVal !== null) vals.push(s.liveVal);
+          const minV = vals.length > 0 ? Math.min(...vals) : null;
+          let statsHtml = '';
+          if (chartMode === 'velocity') {
+            let totalBurned = 0;
+            for (let i = 1; i < s.inWin.length; i++) {
+              const d = s.inWin[i - 1].val - s.inWin[i].val;
+              if (d > 0) totalBurned += d;
+            }
+            statsHtml = '<span>Avg <b>' + s.burnRateHr.toFixed(1) + '%/h</b></span><span>·</span><span>Burned <b>' + totalBurned.toFixed(0) + '%</b></span>';
+          } else if (chartMode === 'capacity') {
+            const poolStatus = s.m.pool && s.m.pool.status === 'shared' ? 'Shared' : 'Indep';
+            statsHtml = '<span>Now <b>' + (s.liveVal !== null ? Math.round(s.liveVal) + '%' : '—') + '</b></span><span>·</span><span>' + poolStatus + '</span>';
+          } else {
+            const nowStr = s.liveVal !== null ? (isCredits ? Math.round(s.liveVal) + ' cr' : s.liveVal.toFixed(0) + '%') : '—';
+            const minStr = minV !== null ? (isCredits ? Math.round(minV) : minV.toFixed(0) + '%') : '—';
+            const tailStr = (!isCredits && s.resetSec > 0 && s.resetSec <= 7200 && s.liveVal < 99.5)
+              ? ('Reset <b>' + formatShortDur(s.resetSec) + '</b>')
+              : ('Burn <b>' + s.burnRateHr.toFixed(1) + '%/h</b>');
+            statsHtml = '<span>Now <b>' + nowStr + '</b></span><span>·</span><span>Min <b>' + minStr + '</b></span>' + (isCredits ? '' : ('<span>·</span><span>' + tailStr + '</span>'));
           }
-          statsHtml = '<span>Avg <b>' + s.burnRateHr.toFixed(1) + '%/h</b></span><span>·</span><span>Burned <b>' + totalBurned.toFixed(0) + '%</b></span>';
-        } else if (chartMode === 'capacity') {
-          const poolStatus = s.m.pool && s.m.pool.status === 'shared' ? 'Shared' : 'Indep';
-          statsHtml = '<span>Now <b>' + (s.liveVal !== null ? Math.round(s.liveVal) + '%' : '—') + '</b></span><span>·</span><span>' + poolStatus + '</span>';
-        } else {
-          const nowStr = s.liveVal !== null ? (isCredits ? Math.round(s.liveVal) + ' cr' : s.liveVal.toFixed(0) + '%') : '—';
-          const minStr = minV !== null ? (isCredits ? Math.round(minV) : minV.toFixed(0) + '%') : '—';
-          const tailStr = (!isCredits && s.resetSec > 0 && s.resetSec <= 7200 && s.liveVal < 99.5)
-            ? ('Reset <b>' + formatShortDur(s.resetSec) + '</b>')
-            : ('Burn <b>' + s.burnRateHr.toFixed(1) + '%/h</b>');
-          statsHtml = '<span>Now <b>' + nowStr + '</b></span><span>·</span><span>Min <b>' + minStr + '</b></span>' + (isCredits ? '' : ('<span>·</span><span>' + tailStr + '</span>'));
-        }
 
-        const safeId = escapeHtml(s.id);
-        return '<div class="obs-leg-card' + (s.muted ? ' muted' : '') + '" ' +
-          'data-leg-id="' + safeId + '" ' +
-          'title="Click to toggle · Double-click or Alt+Click to solo">' +
-          '<span class="obs-leg-swatch" style="background:' + s.stroke + ';"></span>' +
-          '<span class="obs-leg-name">' + escapeHtml(s.name) + '</span>' +
-          '<span class="obs-leg-stats">' + statsHtml + '</span>' +
-        '</div>';
-      }).join('');
-      const legRoot = document.getElementById('chartLegend');
-      legRoot.innerHTML = legendHtml;
-      legRoot.querySelectorAll('.obs-leg-card').forEach((cardEl) => {
-        const lid = cardEl.getAttribute('data-leg-id') || '';
-        cardEl.onmouseenter = () => setChartHoverSeries(lid);
-        cardEl.onmouseleave = () => setChartHoverSeries('');
-        cardEl.onclick = (ev) => toggleLegendSeries(ev, lid, allIds);
-        cardEl.ondblclick = (ev) => {
-          ev.preventDefault();
-          soloLegendSeries(lid, allIds);
-        };
-      });
+          const safeId = escapeHtml(s.id);
+          return '<div class="obs-leg-card' + (s.muted ? ' muted' : '') + '" ' +
+            'data-leg-id="' + safeId + '" ' +
+            'title="Click to toggle · Double-click or Alt+Click to solo">' +
+            '<span class="obs-leg-swatch" style="background:' + s.stroke + ';"></span>' +
+            '<span class="obs-leg-name">' + escapeHtml(s.name) + '</span>' +
+            '<span class="obs-leg-stats">' + statsHtml + '</span>' +
+          '</div>';
+        }).join('');
+        const legRoot = document.getElementById('chartLegend');
+        legRoot.innerHTML = legendHtml;
+        legRoot.querySelectorAll('.obs-leg-card').forEach((cardEl) => {
+          const lid = cardEl.getAttribute('data-leg-id') || '';
+          cardEl.onmouseenter = () => setChartHoverSeries(lid);
+          cardEl.onmouseleave = () => setChartHoverSeries('');
+          cardEl.onclick = (ev) => toggleLegendSeries(ev, lid, allIds);
+          cardEl.ondblclick = (ev) => {
+            ev.preventDefault();
+            soloLegendSeries(lid, allIds);
+          };
+        });
+      }
 
       // Update contextual subheader
       const subEl = document.getElementById('chartSubText');
       const kpiEl = document.getElementById('chartSummaryKpi');
-      const histSpanMs = Math.max(60000, Math.min(nowT, maxT) - minT);
 
       let defsSvg = '';
       let gridSvg = '';
@@ -3427,6 +4141,91 @@ export function handleDashboardHtml(url?: URL): Response {
         }
       }
 
+      // === MODE 4: USER BURN (Cumulative Cross-Account Consumption Per Operator) ===
+      else if (chartMode === 'users') {
+        const histEndT = Math.min(nowT, maxT);
+        const uSlice = userSliceForChart || computeOperatorSlice(minT, histEndT, chartMetric);
+        const activeOps = uSlice.ops.filter(o => !hiddenChartIds.has(o.id));
+        let peakCum = isCredits ? 50 : 25;
+        activeOps.forEach(o => { if (o.totalPrimary > peakCum) peakCum = o.totalPrimary; });
+        const stepRound = peakCum > 100 ? 25 : 10;
+        const niceMaxCum = Math.ceil((peakCum * 1.16) / stepRound) * stepRound;
+        const toY = (v) => padT + (1 - Math.max(0, Math.min(niceMaxCum, v)) / niceMaxCum) * plotH;
+
+        [0, 0.25, 0.5, 0.75, 1].forEach(f => {
+          const yv = Math.round(f * niceMaxCum);
+          const y = toY(yv).toFixed(1);
+          gridSvg += '<line x1="' + padL + '" y1="' + y + '" x2="' + (W - padR) + '" y2="' + y + '" stroke="#1c1c21" stroke-width="1" />';
+          gridSvg += '<text x="' + (padL - 8) + '" y="' + (Number(y) + 3.5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">' + (isCredits ? yv : (yv + '%')) + '</text>';
+        });
+
+        activeOps.forEach((op, oIdx) => {
+          const gradId = 'usrGrad_' + oIdx;
+          defsSvg += '<linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="' + op.stroke + '" stop-opacity="0.22" />' +
+            '<stop offset="100%" stop-color="' + op.stroke + '" stop-opacity="0.0" />' +
+          '</linearGradient>';
+
+          // Build cumulative step/ramp trajectory from minT -> histEndT
+          const cumNodes = [{ t: minT, val: 0 }];
+          let running = 0;
+          const evs = op.timelineEvents || [];
+          for (let k = 0; k < evs.length; k++) {
+            const ev = evs[k];
+            const prevT = cumNodes[cumNodes.length - 1].t;
+            // Hold flat across idle gaps >25m before active burn burst
+            if (ev.t - prevT > 25 * 60000) {
+              cumNodes.push({ t: Math.max(prevT + 1000, ev.t - 10 * 60000), val: running });
+            }
+            running += ev.val;
+            cumNodes.push({ t: ev.t, val: running });
+          }
+          if (histEndT > cumNodes[cumNodes.length - 1].t + 1000) {
+            cumNodes.push({ t: histEndT, val: running });
+          }
+
+          const sp = buildMonotoneSpline(cumNodes, toX, toY, 0, niceMaxCum);
+          if (!sp) return;
+
+          let gHtml = '';
+          if (sp.pts.length > 1 && sp.areaD) {
+            gHtml += '<path d="' + sp.areaD + '" fill="url(#' + gradId + ')" />';
+          }
+          gHtml += '<path d="' + sp.lineD + '" fill="none" stroke="' + op.stroke + '" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />';
+          const endPt = sp.pts[sp.pts.length - 1];
+          gHtml += '<circle cx="' + endPt.x.toFixed(1) + '" cy="' + endPt.y.toFixed(1) + '" r="3.2" fill="' + op.stroke + '" />';
+
+          contentSvg += '<g data-series-id="' + escapeHtml(op.id) + '" style="transition:opacity 0.15s;">' + gHtml + '</g>';
+
+          activeChartSeries.push({
+            id: op.id,
+            name: op.name,
+            stroke: op.stroke,
+            unit: isCredits ? ' cr' : '%',
+            minBoundT: minT,
+            maxBoundT: histEndT,
+            evalAt: sp.evalAt,
+            acctAt: (t) => {
+              if (!evs.length) return op.currentAccounts[0] || op.lastAccount || '';
+              let bestEv = evs[0];
+              for (let k = 0; k < evs.length; k++) {
+                if (evs[k].t <= t + 600000) bestEv = evs[k];
+              }
+              return bestEv ? bestEv.acct : '';
+            },
+            toY
+          });
+        });
+
+        if (subEl) {
+          subEl.textContent = 'Cumulative per-operator consumption across all shared accounts (' + formatSpanHuman(histSpanMs) + ' window) · Drag to zoom';
+        }
+        if (kpiEl) {
+          const totFmt = isCredits ? (Math.round(uSlice.squadTotalPrimary) + ' cr') : (uSlice.squadTotalPrimary.toFixed(1) + '%');
+          kpiEl.textContent = 'Squad Burned ' + totFmt + ' across ' + activeOps.length + (activeOps.length === 1 ? ' operator' : ' operators');
+        }
+      }
+
       activeChartGeom = { W, H, padL, padR, padT, padB, plotW, plotH, minT, maxT, nowT, domainSpan };
 
       document.getElementById('chartContainer').innerHTML =
@@ -3517,7 +4316,10 @@ export function handleDashboardHtml(url?: URL): Response {
           }
           const valStr = ser.unit === ' cr' ? (Math.round(val) + ' cr') : (val.toFixed(1) + ser.unit);
           let deltaTag = '';
-          if (chartMode === 'headroom' && ser.unit === '%' && !isFuture) {
+          if (chartMode === 'users' && typeof ser.acctAt === 'function') {
+            const viaAcct = ser.acctAt(hoverT);
+            if (viaAcct) deltaTag = '<span class="tt-delta">via ' + escapeHtml(viaAcct) + '</span>';
+          } else if (chartMode === 'headroom' && ser.unit === '%' && !isFuture) {
             const vPrev = ser.evalAt(Math.max(ser.minBoundT, hoverT - 1800000));
             const diffHr = (val - vPrev) * 2;
             if (Math.abs(diffHr) >= 0.4 && diffHr < 15) {
@@ -3566,6 +4368,7 @@ export function handleDashboardHtml(url?: URL): Response {
           const t2 = svgXToTime(Math.max(startX, endX));
           if (t2 - t1 >= 120000) {
             chartZoom = { minT: t1, maxT: t2 };
+            if (viewMode === 'analysis') renderDashboard();
             renderChart();
           }
         }
