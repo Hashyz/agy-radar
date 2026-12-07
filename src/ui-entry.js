@@ -16,6 +16,31 @@ let renamingMemberId = '';
 let editingMyName = false;
 let busy = false;
 let canOpenLinks = false;
+let pointerX = -999;
+let pointerY = -999;
+
+function updateSpotlights() {
+  document.querySelectorAll('.spotlight-box').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--mx', `${(pointerX - r.left).toFixed(1)}px`);
+    el.style.setProperty('--my', `${(pointerY - r.top).toFixed(1)}px`);
+  });
+}
+
+window.addEventListener(
+  'pointermove',
+  (ev) => {
+    pointerX = ev.clientX;
+    pointerY = ev.clientY;
+    updateSpotlights();
+  },
+  { passive: true }
+);
+window.addEventListener('pointerleave', () => {
+  pointerX = -999;
+  pointerY = -999;
+  updateSpotlights();
+});
 
 const ICONS = {
   radar: `<svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="3" x2="12" y2="5"></line><line x1="21" y1="12" x2="19" y2="12"></line></svg>`,
@@ -269,12 +294,12 @@ function render() {
 
   const miniRibbonHtml =
     visibleMembers.length >= 2
-      ? `<div class="mini-ribbon">
+      ? `<div class="mini-ribbon spotlight-box">
           <div class="mini-cell">
             <div class="mini-kicker">Best 5h Headroom</div>
             <div class="mini-val-row">
-              <span class="mini-val">${bestAvail ? `${Math.round(bestAvail.val * 100)}%` : '—'}</span>
-              <span class="mini-sub">${bestAvail ? escapeHtml(bestAvail.name) : ''}</span>
+              <span class="mini-val" id="spBestVal">${bestAvail ? `${Math.round(bestAvail.val * 100)}%` : '—'}</span>
+              <span class="mini-sub" id="spBestSub">${bestAvail ? escapeHtml(bestAvail.name) : ''}</span>
             </div>
           </div>
           <div class="mini-cell">
@@ -314,14 +339,14 @@ function render() {
 
     const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
     const lastUser = m.lastUser || null;
-    const agoStr = formatAgo(dispUsedAt);
+    const agoHtml = `<span data-live-ago="${dispUsedAt || 0}">${escapeHtml(formatAgo(dispUsedAt))}</span>`;
 
     let metaStripHtml = '';
     if (!m.hasSynced) {
       metaStripHtml = `<div class="meta-strip"><span>Awaiting sync</span></div>`;
     } else if (m.userCollision && activeUsers.length >= 2) {
       metaStripHtml = `<div class="meta-strip collision">
-        <span>Collision: <b style="color:#fecaca;">${escapeHtml(activeUsers.join(' & '))}</b> · ${escapeHtml(agoStr)}</span>
+        <span>Collision: <b style="color:#fecaca;">${escapeHtml(activeUsers.join(' & '))}</b> · ${agoHtml}</span>
         ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
       </div>`;
     } else if (isAcctActive) {
@@ -329,7 +354,7 @@ function render() {
         ? `In use by <span class="op-name">${escapeHtml(activeUsers[0])}</span> · `
         : 'Active · ';
       metaStripHtml = `<div class="meta-strip">
-        <span>${who}${escapeHtml(agoStr)}</span>
+        <span>${who}${agoHtml}</span>
         ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
       </div>`;
     } else {
@@ -337,7 +362,7 @@ function render() {
         ? `Last: <span class="op-name">${escapeHtml(lastUser.name)}</span> · `
         : 'Used ';
       metaStripHtml = `<div class="meta-strip">
-        <span>${lastWho}${escapeHtml(agoStr)}<span class="nosync-badge">No sync</span></span>
+        <span>${lastWho}${agoHtml}<span class="nosync-badge">No sync</span></span>
         ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
       </div>`;
     }
@@ -358,7 +383,8 @@ function render() {
             const origSec = b.resets_in_seconds || 0;
             const remSec = Math.max(0, origSec - elapsedSec);
             const autoReset = b.was_auto_reset || (origSec > 0 && remSec === 0);
-            const frac = !m.hasSynced ? 1 : autoReset ? 1 : b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+            const baseFrac = b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+            const frac = !m.hasSynced ? 1 : autoReset ? 1 : baseFrac;
             const pct = Math.round(frac * 100);
             const resetStr = !m.hasSynced
               ? '—'
@@ -367,16 +393,16 @@ function render() {
               : remSec > 0
               ? formatShortDur(remSec)
               : 'Ready';
-            return `<div class="q-item">
+            return `<div class="q-item" data-bucket-synced="${m.hasSynced ? '1' : '0'}" data-orig-sec="${origSec}" data-orig-frac="${baseFrac}" data-auto-reset="${b.was_auto_reset ? '1' : '0'}">
               <div class="q-head">
                 <div class="q-left">
                   <span class="q-name">${escapeHtml(shortBucket(b.name, b.window))}</span>
-                  <span class="q-reset">${escapeHtml(resetStr)}</span>
+                  <span class="q-reset" data-role="reset">${escapeHtml(resetStr)}</span>
                 </div>
-                <span class="q-pct">${m.hasSynced ? `${pct}%` : '—'}</span>
+                <span class="q-pct" data-role="pct">${m.hasSynced ? `${pct}%` : '—'}</span>
               </div>
               <div class="q-track">
-                <div class="q-fill" style="width:${m.hasSynced ? (frac * 100).toFixed(1) : '0'}%; background:${statusColor(frac)};"></div>
+                <div class="q-fill ${isAcctActive ? 'live-sheen' : ''}" data-role="fill" style="width:${m.hasSynced ? (frac * 100).toFixed(1) : '0'}%; background:${statusColor(frac)};"></div>
               </div>
             </div>`;
           })
@@ -415,7 +441,7 @@ function render() {
            ${m.isSelf ? `<span class="you-tag">(you)</span>` : ''}
            ${showEmailTag ? `<span class="mono-tag">${escapeHtml(dispEmail)}</span>` : ''}`;
 
-    return `<div class="card ${inHiddenTray ? 'dimmed' : ''}">
+    return `<div class="card spotlight-box ${isMenuOpen ? 'menu-open' : ''} ${inHiddenTray ? 'dimmed' : ''}">
       <div class="card-top">
         <div class="id-group">${titleHtml}</div>
         <div class="card-top-right">
@@ -498,6 +524,39 @@ function render() {
     ${hiddenSectionHtml}
   `;
   bindEvents();
+  updateSpotlights();
+}
+
+function tickLiveDomOnly() {
+  if (!currentState?.configured) return;
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - lastStateMs) / 1000));
+
+  document.querySelectorAll('[data-live-ago]').forEach((el) => {
+    const ts = Number(el.getAttribute('data-live-ago') || 0);
+    if (ts > 0) el.textContent = formatAgo(ts);
+  });
+
+  document.querySelectorAll('[data-bucket-synced="1"]').forEach((wrap) => {
+    const origSec = Number(wrap.getAttribute('data-orig-sec') || 0);
+    const origFrac = Number(wrap.getAttribute('data-orig-frac') || 1);
+    const autoR = wrap.getAttribute('data-auto-reset') === '1';
+    const remSec = Math.max(0, origSec - elapsedSec);
+    const justReset = origSec > 0 && remSec === 0;
+    const frac = autoR || justReset ? 1 : origFrac;
+    const pct = Math.round(frac * 100);
+
+    const resetEl = wrap.querySelector('[data-role="reset"]');
+    const pctEl = wrap.querySelector('[data-role="pct"]');
+    const fillEl = wrap.querySelector('[data-role="fill"]');
+    if (resetEl) {
+      resetEl.textContent = autoR || justReset ? 'Reset 100%' : remSec > 0 ? formatShortDur(remSec) : 'Ready';
+    }
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (fillEl) {
+      fillEl.style.width = `${Math.max(0, Math.min(100, frac * 100)).toFixed(1)}%`;
+      fillEl.style.background = statusColor(frac);
+    }
+  });
 }
 
 function bindEvents() {
@@ -812,7 +871,7 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
   setInterval(() => {
     if (!busy && !openMenuMemberId && !renamingMemberId && !editingMyName && currentState?.configured) {
-      render();
+      tickLiveDomOnly();
     }
   }, 1000);
 })();

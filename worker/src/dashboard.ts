@@ -11,7 +11,8 @@ export function handleDashboardHtml(): Response {
   <style>
     :root {
       --bg: #09090b;
-      --surface-1: #111113;
+      --surface-1: rgba(17, 17, 20, 0.86);
+      --surface-solid: #111113;
       --surface-2: #18181b;
       --surface-3: #222226;
       --border: #222226;
@@ -26,6 +27,7 @@ export function handleDashboardHtml(): Response {
       --red: #ef4444;
       --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace;
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -37,7 +39,17 @@ export function handleDashboardHtml(): Response {
       font-size: 13px;
       line-height: 1.45;
       min-height: 100vh;
+      overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
+    }
+
+    #ambientCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 0;
     }
 
     button, input, select { font-family: inherit; color: inherit; }
@@ -45,9 +57,81 @@ export function handleDashboardHtml(): Response {
     .tabular { font-variant-numeric: tabular-nums; }
 
     .shell {
+      position: relative;
+      z-index: 1;
       max-width: 1200px;
       margin: 0 auto;
-      padding: 20px 24px 64px;
+      padding: 22px 24px 72px;
+    }
+
+    /* Keyframes */
+    @keyframes revealUp {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.992);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    @keyframes barSheen {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(260%); }
+    }
+
+    @keyframes livePulse {
+      0%, 100% { box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.16); }
+      50% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.28); }
+    }
+
+    .entrance {
+      animation: revealUp 0.48s var(--ease-out) both;
+    }
+
+    /* Proximity Spotlight Surface & 1px Border Mask */
+    .spotlight-box {
+      position: relative;
+      background: var(--surface-1);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+    }
+    .spotlight-box::before {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      border-radius: inherit;
+      padding: 1px;
+      background: radial-gradient(
+        280px circle at var(--mx, -999px) var(--my, -999px),
+        rgba(255, 255, 255, 0.42),
+        rgba(16, 185, 129, 0.14) 38%,
+        transparent 70%
+      );
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .spotlight-box::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        380px circle at var(--mx, -999px) var(--my, -999px),
+        rgba(255, 255, 255, 0.042),
+        transparent 65%
+      );
+      pointer-events: none;
+      z-index: 0;
+    }
+    .spotlight-box > * {
+      position: relative;
+      z-index: 1;
     }
 
     /* Top Header */
@@ -74,10 +158,16 @@ export function handleDashboardHtml(): Response {
       border-radius: 6px;
       background: var(--surface-2);
       border: 1px solid var(--border-strong);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
       display: grid;
       place-items: center;
       color: var(--fg);
       flex-shrink: 0;
+      transition: border-color 0.2s, transform 0.25s var(--ease-out);
+    }
+    .brand-mark:hover {
+      border-color: var(--fg-muted);
+      transform: rotate(15deg);
     }
     .brand-name {
       font-size: 14px;
@@ -100,7 +190,7 @@ export function handleDashboardHtml(): Response {
       font-size: 11px;
       font-weight: 500;
       color: var(--fg-muted);
-      background: var(--surface-1);
+      background: var(--surface-solid);
       border: 1px solid var(--border);
       padding: 2px 7px;
       border-radius: 4px;
@@ -108,11 +198,12 @@ export function handleDashboardHtml(): Response {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      transition: border-color 0.12s, color 0.12s;
+      transition: border-color 0.15s, color 0.15s, transform 0.15s var(--ease-out);
     }
     .code-chip:hover {
       border-color: var(--border-strong);
       color: var(--fg);
+      transform: translateY(-1px);
     }
 
     .nav-actions {
@@ -123,9 +214,10 @@ export function handleDashboardHtml(): Response {
     }
 
     .btn {
-      background: var(--surface-1);
+      background: var(--surface-solid);
       color: var(--fg-secondary);
       border: 1px solid var(--border);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
       height: 30px;
       padding: 0 10px;
       border-radius: 6px;
@@ -136,17 +228,20 @@ export function handleDashboardHtml(): Response {
       align-items: center;
       gap: 6px;
       white-space: nowrap;
-      transition: background 0.12s, border-color 0.12s, color 0.12s;
+      will-change: transform;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.18s var(--ease-out);
     }
     .btn:hover {
       background: var(--surface-2);
       border-color: var(--border-strong);
       color: var(--fg);
     }
+    .btn:active { transform: scale(0.97) !important; }
     .btn-primary {
       background: var(--fg);
       color: var(--bg);
       border-color: var(--fg);
+      box-shadow: 0 1px 10px rgba(255, 255, 255, 0.12);
       font-weight: 500;
     }
     .btn-primary:hover {
@@ -157,6 +252,7 @@ export function handleDashboardHtml(): Response {
     .btn-ghost {
       background: transparent;
       border-color: transparent;
+      box-shadow: none;
       color: var(--fg-muted);
     }
     .btn-ghost:hover {
@@ -190,8 +286,6 @@ export function handleDashboardHtml(): Response {
       gap: 16px;
     }
     .panel {
-      background: var(--surface-1);
-      border: 1px solid var(--border);
       border-radius: 8px;
       padding: 22px;
     }
@@ -225,21 +319,19 @@ export function handleDashboardHtml(): Response {
       border-radius: 6px;
       font-size: 13px;
       outline: none;
-      transition: border-color 0.12s;
+      transition: border-color 0.15s, box-shadow 0.15s;
     }
     .field input:focus, .field select:focus {
       border-color: var(--fg-muted);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05);
     }
 
     /* Single-Row Hairline Telemetry Ribbon */
     .telemetry-ribbon {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      background: var(--surface-1);
-      border: 1px solid var(--border);
       border-radius: 8px;
       margin-bottom: 16px;
-      overflow: hidden;
     }
     @media (max-width: 820px) {
       .telemetry-ribbon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -248,9 +340,13 @@ export function handleDashboardHtml(): Response {
       .telemetry-ribbon { grid-template-columns: 1fr; }
     }
     .metric-cell {
-      padding: 12px 16px;
+      padding: 13px 16px;
       border-right: 1px solid var(--border-subtle);
       min-width: 0;
+      transition: background 0.2s;
+    }
+    .metric-cell:hover {
+      background: rgba(255, 255, 255, 0.018);
     }
     .metric-cell:last-child { border-right: none; }
     .metric-kicker {
@@ -269,11 +365,12 @@ export function handleDashboardHtml(): Response {
     }
     .metric-val {
       font-family: var(--font-mono);
-      font-size: 16px;
+      font-size: 17px;
       font-weight: 600;
       color: var(--fg);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
+      letter-spacing: -0.02em;
     }
     .metric-sub {
       font-size: 12px;
@@ -294,7 +391,7 @@ export function handleDashboardHtml(): Response {
     }
     .seg-group {
       display: inline-flex;
-      background: var(--surface-1);
+      background: var(--surface-solid);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 2px;
@@ -313,12 +410,13 @@ export function handleDashboardHtml(): Response {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      transition: background 0.1s, color 0.1s;
+      transition: background 0.15s, color 0.15s;
     }
     .seg-btn:hover { color: var(--fg); }
     .seg-btn.active {
       background: var(--surface-3);
       color: var(--fg);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
     }
     .toolbar-right {
       display: flex;
@@ -330,7 +428,7 @@ export function handleDashboardHtml(): Response {
       color: var(--fg-subtle);
     }
 
-    /* Precision Account Cards Grid */
+    /* Precision 3D Tilt + Spotlight Account Cards Grid */
     .cards-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
@@ -338,14 +436,20 @@ export function handleDashboardHtml(): Response {
       margin-bottom: 20px;
     }
     .acct-card {
-      background: var(--surface-1);
-      border: 1px solid var(--border);
       border-radius: 8px;
       padding: 16px;
-      position: relative;
-      transition: border-color 0.12s;
+      will-change: transform;
+      transform-style: preserve-3d;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+      transition: box-shadow 0.25s var(--ease-out);
     }
-    .acct-card:hover { border-color: var(--border-strong); }
+    .acct-card:hover {
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+    }
+    .acct-card.menu-open {
+      z-index: 40;
+      transform: none !important;
+    }
     .acct-card.dimmed { opacity: 0.72; border-style: dashed; }
 
     .card-top {
@@ -354,6 +458,7 @@ export function handleDashboardHtml(): Response {
       justify-content: space-between;
       gap: 8px;
       margin-bottom: 10px;
+      z-index: 5;
     }
     .id-group {
       display: flex;
@@ -371,7 +476,7 @@ export function handleDashboardHtml(): Response {
     }
     .status-dot.online {
       background: var(--green);
-      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+      animation: livePulse 2.4s ease-in-out infinite;
     }
     .card-title {
       font-size: 14px;
@@ -417,13 +522,17 @@ export function handleDashboardHtml(): Response {
       color: var(--fg-muted);
       cursor: pointer;
       user-select: none;
-      transition: border-color 0.12s, color 0.12s;
+      transition: border-color 0.15s, color 0.15s, transform 0.15s;
     }
-    .tier-tag:hover { border-color: var(--border-strong); color: var(--fg); }
+    .tier-tag:hover {
+      border-color: var(--border-strong);
+      color: var(--fg);
+      transform: translateY(-1px);
+    }
     .tier-tag.ultra {
       color: #e9d5ff;
-      border-color: rgba(192, 132, 252, 0.35);
-      background: rgba(192, 132, 252, 0.08);
+      border-color: rgba(192, 132, 252, 0.38);
+      background: rgba(192, 132, 252, 0.09);
     }
     .tier-tag.pro {
       color: #d4d4d8;
@@ -443,6 +552,7 @@ export function handleDashboardHtml(): Response {
       cursor: pointer;
       display: grid;
       place-items: center;
+      transition: background 0.12s, color 0.12s;
     }
     .menu-btn:hover, .menu-btn.open {
       background: var(--surface-2);
@@ -453,13 +563,15 @@ export function handleDashboardHtml(): Response {
       position: absolute;
       right: 0;
       top: 28px;
-      width: 176px;
-      background: var(--surface-2);
+      width: 178px;
+      background: rgba(24, 24, 27, 0.96);
+      backdrop-filter: blur(12px);
       border: 1px solid var(--border-strong);
       border-radius: 6px;
       padding: 4px;
-      z-index: 30;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+      z-index: 50;
+      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.72);
+      animation: revealUp 0.16s var(--ease-out) both;
     }
     .menu-item {
       width: 100%;
@@ -474,6 +586,7 @@ export function handleDashboardHtml(): Response {
       align-items: center;
       justify-content: space-between;
       text-align: left;
+      transition: background 0.1s, color 0.1s;
     }
     .menu-item:hover { background: var(--surface-3); color: var(--fg); }
     .menu-item.danger { color: #f87171; }
@@ -488,7 +601,7 @@ export function handleDashboardHtml(): Response {
       gap: 8px;
       flex-wrap: wrap;
       padding: 7px 10px;
-      background: var(--bg);
+      background: rgba(9, 9, 11, 0.65);
       border: 1px solid var(--border-subtle);
       border-radius: 6px;
       margin-bottom: 14px;
@@ -497,7 +610,7 @@ export function handleDashboardHtml(): Response {
     }
     .meta-strip.collision {
       border-color: rgba(239, 68, 68, 0.45);
-      background: rgba(239, 68, 68, 0.06);
+      background: rgba(239, 68, 68, 0.07);
       color: #fca5a5;
     }
     .meta-left {
@@ -530,7 +643,6 @@ export function handleDashboardHtml(): Response {
       max-width: 160px;
     }
 
-    /* Shared Pool Alert Line (Only loud when actually shared; quiet inline otherwise) */
     .shared-note {
       font-size: 11px;
       padding: 6px 9px;
@@ -541,7 +653,7 @@ export function handleDashboardHtml(): Response {
       margin-bottom: 12px;
     }
 
-    /* Quota Progress Sections */
+    /* Quota Progress Sections with Liquid Shimmer */
     .q-section { margin-bottom: 12px; }
     .q-section:last-of-type { margin-bottom: 10px; }
     .q-sec-head {
@@ -594,14 +706,26 @@ export function handleDashboardHtml(): Response {
     .q-track {
       width: 100%;
       height: 6px;
-      background: #1c1c20;
+      background: #1a1a1f;
       border-radius: 3px;
       overflow: hidden;
+      position: relative;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
     }
     .q-fill {
       height: 100%;
       border-radius: 3px;
-      transition: width 0.3s ease;
+      position: relative;
+      overflow: hidden;
+      transition: width 0.55s var(--ease-out);
+    }
+    .q-fill.live-sheen::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+      animation: barSheen 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     /* Card Footer */
@@ -625,8 +749,6 @@ export function handleDashboardHtml(): Response {
 
     /* Dense Comparison Table View */
     .table-wrap {
-      background: var(--surface-1);
-      border: 1px solid var(--border);
       border-radius: 8px;
       overflow-x: auto;
       margin-bottom: 20px;
@@ -652,9 +774,10 @@ export function handleDashboardHtml(): Response {
       border-bottom: 1px solid var(--border-subtle);
       vertical-align: middle;
       white-space: nowrap;
+      transition: background 0.12s;
     }
     .data-table tr:last-child td { border-bottom: none; }
-    .data-table tr:hover td { background: rgba(255, 255, 255, 0.015); }
+    .data-table tr:hover td { background: rgba(255, 255, 255, 0.024); }
     .tbl-bar-cell { min-width: 155px; }
     .tbl-bar-row {
       display: flex;
@@ -664,7 +787,7 @@ export function handleDashboardHtml(): Response {
     .tbl-track {
       width: 68px;
       height: 5px;
-      background: #1c1c20;
+      background: #1a1a1f;
       border-radius: 3px;
       overflow: hidden;
       flex-shrink: 0;
@@ -673,7 +796,7 @@ export function handleDashboardHtml(): Response {
     /* Hidden Section Drawer */
     .hidden-drawer-btn {
       width: 100%;
-      background: transparent;
+      background: rgba(17, 17, 20, 0.5);
       border: 1px dashed var(--border);
       color: var(--fg-subtle);
       height: 32px;
@@ -682,17 +805,16 @@ export function handleDashboardHtml(): Response {
       font-weight: 500;
       cursor: pointer;
       margin-bottom: 16px;
-      transition: border-color 0.12s, color 0.12s;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
     }
     .hidden-drawer-btn:hover {
       border-color: var(--border-strong);
       color: var(--fg-muted);
+      background: rgba(24, 24, 27, 0.7);
     }
 
-    /* Telemetry Chart Panel */
+    /* Interactive Telemetry Chart Panel */
     .chart-panel {
-      background: var(--surface-1);
-      border: 1px solid var(--border);
       border-radius: 8px;
       padding: 16px 18px;
     }
@@ -735,12 +857,49 @@ export function handleDashboardHtml(): Response {
     .legend-item { display: inline-flex; align-items: center; gap: 6px; }
     .legend-line { width: 10px; height: 2px; border-radius: 1px; }
 
+    .chart-stage {
+      position: relative;
+      user-select: none;
+    }
+    .chart-tooltip {
+      position: absolute;
+      top: 8px;
+      left: 0;
+      background: rgba(17, 17, 20, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 11px;
+      pointer-events: none;
+      display: none;
+      z-index: 20;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+      min-width: 148px;
+    }
+    .tt-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-subtle);
+      margin-bottom: 4px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 3px;
+    }
+    .tt-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
     /* Modals */
     .modal-backdrop {
       position: fixed;
       inset: 0;
       background: rgba(0, 0, 0, 0.72);
-      backdrop-filter: blur(2px);
+      backdrop-filter: blur(4px);
       display: none;
       place-items: center;
       z-index: 60;
@@ -748,7 +907,7 @@ export function handleDashboardHtml(): Response {
     }
     .modal-backdrop.open { display: grid; }
     .modal {
-      background: var(--surface-1);
+      background: var(--surface-solid);
       border: 1px solid var(--border-strong);
       border-radius: 8px;
       width: 100%;
@@ -756,7 +915,8 @@ export function handleDashboardHtml(): Response {
       padding: 22px;
       max-height: 90vh;
       overflow-y: auto;
-      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.75);
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.78);
+      animation: revealUp 0.2s var(--ease-out) both;
     }
     .modal-head {
       display: flex;
@@ -798,7 +958,8 @@ export function handleDashboardHtml(): Response {
       position: fixed;
       bottom: 20px;
       right: 20px;
-      background: var(--surface-2);
+      background: rgba(24, 24, 27, 0.95);
+      backdrop-filter: blur(8px);
       border: 1px solid var(--border-strong);
       color: var(--fg);
       padding: 8px 14px;
@@ -807,7 +968,7 @@ export function handleDashboardHtml(): Response {
       font-weight: 500;
       display: none;
       z-index: 90;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
     }
     .empty-state {
       padding: 28px;
@@ -821,6 +982,8 @@ export function handleDashboardHtml(): Response {
   </style>
 </head>
 <body>
+  <canvas id="ambientCanvas"></canvas>
+
   <div class="shell">
     <header class="topbar">
       <div class="brand-row">
@@ -842,22 +1005,22 @@ export function handleDashboardHtml(): Response {
       </div>
 
       <div class="nav-actions" id="roomActions" style="display:none;">
-        <button class="btn" id="btnNotify" onclick="toggleBrowserNotifications()">
+        <button class="btn magnetic-btn" id="btnNotify" onclick="toggleBrowserNotifications()">
           <span class="status-dot" id="notifyDot" style="width:6px;height:6px;"></span>
           <span id="notifyLabel">Alerts</span>
         </button>
-        <button class="btn" onclick="openSettingsModal()">
+        <button class="btn magnetic-btn" onclick="openSettingsModal()">
           <svg class="svg-icon" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
           <span>Settings</span>
         </button>
-        <button class="btn" onclick="refreshRoom(true)" title="Refresh telemetry">
+        <button class="btn magnetic-btn" onclick="triggerPulseWave(); refreshRoom(true)" title="Refresh telemetry">
           <svg class="svg-icon" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
           <span>Refresh</span>
         </button>
-        <button class="btn" onclick="switchRoom()" title="Switch room">
+        <button class="btn magnetic-btn" onclick="switchRoom()" title="Switch room">
           <svg class="svg-icon" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
         </button>
-        <button class="btn btn-primary" onclick="openInviteModal()">
+        <button class="btn btn-primary magnetic-btn" onclick="openInviteModal()">
           <svg class="svg-icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           <span>Invite</span>
         </button>
@@ -866,17 +1029,17 @@ export function handleDashboardHtml(): Response {
 
     <!-- Onboarding / Room Entry -->
     <div id="landingView" class="landing-grid" style="display:none;">
-      <div class="panel">
+      <div class="panel spotlight-box entrance">
         <h2>Open Room</h2>
         <p>Enter an invite code or room token to inspect live model quota windows and active operators.</p>
         <div class="field">
           <label>Invite Code</label>
           <input id="joinCodeInput" class="mono" placeholder="AGY-XXXXXX" autocomplete="off" />
         </div>
-        <button class="btn btn-primary" style="width:100%; justify-content:center; height:34px;" onclick="openRoomByCode()">Open Room</button>
+        <button class="btn btn-primary magnetic-btn" style="width:100%; justify-content:center; height:34px;" onclick="openRoomByCode()">Open Room</button>
       </div>
 
-      <div class="panel">
+      <div class="panel spotlight-box entrance" style="animation-delay:0.06s;">
         <h2>Create Room</h2>
         <p>Provision a shared telemetry board and generate a single-command Antigravity plugin installer.</p>
         <div class="field">
@@ -887,13 +1050,13 @@ export function handleDashboardHtml(): Response {
           <label>Your Name</label>
           <input id="createDisplayName" placeholder="e.g. Mt Hyz" maxlength="40" />
         </div>
-        <button class="btn btn-primary" style="width:100%; justify-content:center; height:34px;" onclick="createNewRoom()">Create Room</button>
+        <button class="btn btn-primary magnetic-btn" style="width:100%; justify-content:center; height:34px;" onclick="createNewRoom()">Create Room</button>
       </div>
     </div>
 
     <!-- Active Dashboard -->
     <div id="dashboardView" style="display:none;">
-      <div class="telemetry-ribbon" id="telemetryRibbon"></div>
+      <div class="telemetry-ribbon spotlight-box entrance" id="telemetryRibbon"></div>
 
       <div class="toolbar">
         <div class="seg-group" role="tablist" aria-label="View mode">
@@ -920,11 +1083,11 @@ export function handleDashboardHtml(): Response {
       <div id="accountsViewport"></div>
       <div id="hiddenGridWrap"></div>
 
-      <div class="chart-panel">
+      <div class="chart-panel spotlight-box">
         <div class="chart-head">
           <div>
             <div class="chart-title">Quota History</div>
-            <div class="chart-sub">Zero-token local CLI telemetry snapshots</div>
+            <div class="chart-sub">Hover anywhere on the graph to scrub exact multi-account telemetry</div>
           </div>
           <div class="chart-controls">
             <select id="chartMetric" class="chart-select" onchange="renderChart()">
@@ -940,7 +1103,10 @@ export function handleDashboardHtml(): Response {
           </div>
         </div>
         <div class="legend" id="chartLegend"></div>
-        <div id="chartContainer"></div>
+        <div class="chart-stage" id="chartStage">
+          <div id="chartContainer"></div>
+          <div class="chart-tooltip" id="chartTooltip"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -1048,12 +1214,180 @@ export function handleDashboardHtml(): Response {
     let openMenuMemberId = '';
     let renamingMemberId = '';
     let pendingDeleteMemberId = '';
+    let playEntranceNext = true;
+
+    let pointerX = -9999;
+    let pointerY = -9999;
+    const pulseWaves = [];
+    let activeChartSeries = [];
+    let activeChartGeom = null;
 
     const alertedBrowserKeys = new Set();
-    const selectedAccountByMember = {};
-    const showHiddenAcctsByMember = {};
-
     const CHART_PALETTE = ['#fafafa', '#10b981', '#38bdf8', '#f59e0b', '#a78bfa', '#f472b6'];
+
+    /* 1. Interactive Dot-Matrix Radar Canvas + Spotlight + 3D Tilt Physics */
+    (function initInteractiveEngine() {
+      const canvas = document.getElementById('ambientCanvas');
+      const ctx = canvas.getContext('2d');
+      let cw = 0, ch = 0, dpr = 1;
+      const tiltState = new WeakMap();
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        cw = window.innerWidth;
+        ch = window.innerHeight;
+        canvas.width = Math.floor(cw * dpr);
+        canvas.height = Math.floor(ch * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      window.addEventListener('pointermove', (ev) => {
+        pointerX = ev.clientX;
+        pointerY = ev.clientY;
+        updateSpotlightCoordinates();
+      }, { passive: true });
+
+      window.addEventListener('pointerleave', () => {
+        pointerX = -9999;
+        pointerY = -9999;
+        updateSpotlightCoordinates();
+      });
+
+      window.updateSpotlightCoordinates = function() {
+        const boxes = document.querySelectorAll('.spotlight-box');
+        for (let i = 0; i < boxes.length; i++) {
+          const el = boxes[i];
+          const r = el.getBoundingClientRect();
+          el.style.setProperty('--mx', (pointerX - r.left).toFixed(1) + 'px');
+          el.style.setProperty('--my', (pointerY - r.top).toFixed(1) + 'px');
+        }
+      };
+
+      window.triggerPulseWave = function(originX, originY) {
+        const x = typeof originX === 'number' ? originX : (pointerX > 0 ? pointerX : cw / 2);
+        const y = typeof originY === 'number' ? originY : (pointerY > 0 ? pointerY : 120);
+        pulseWaves.push({ x, y, r: 10, alpha: 0.42 });
+      };
+
+      function bindMagneticButtons() {
+        document.querySelectorAll('.magnetic-btn').forEach((btn) => {
+          if (btn._magBound) return;
+          btn._magBound = true;
+          btn.addEventListener('pointermove', (ev) => {
+            const r = btn.getBoundingClientRect();
+            const dx = ((ev.clientX - (r.left + r.width / 2)) / (r.width / 2)) * 3.2;
+            const dy = ((ev.clientY - (r.top + r.height / 2)) / (r.height / 2)) * 2.2;
+            btn.style.transform = 'translate(' + dx.toFixed(2) + 'px, ' + dy.toFixed(2) + 'px)';
+          });
+          btn.addEventListener('pointerleave', () => {
+            btn.style.transform = '';
+          });
+        });
+      }
+      window.bindMagneticButtons = bindMagneticButtons;
+
+      function frame() {
+        if (!document.hidden) {
+          ctx.clearRect(0, 0, cw, ch);
+          const spacing = 28;
+          const influenceR = 195;
+          const influenceR2 = influenceR * influenceR;
+
+          for (let y = 18; y < ch; y += spacing) {
+            for (let x = 18; x < cw; x += spacing) {
+              const dx = x - pointerX;
+              const dy = y - pointerY;
+              const d2 = dx * dx + dy * dy;
+              let drawX = x;
+              let drawY = y;
+              let alpha = 0.14;
+              let radius = 1;
+              let tint = false;
+
+              if (d2 < influenceR2) {
+                const dist = Math.sqrt(d2) || 1;
+                const t = 1 - dist / influenceR;
+                const push = t * t * 3.2;
+                drawX += (dx / dist) * push;
+                drawY += (dy / dist) * push;
+                alpha = 0.14 + t * 0.46;
+                radius = 1 + t * 0.85;
+                if (t > 0.55) tint = true;
+              }
+
+              for (let w = 0; w < pulseWaves.length; w++) {
+                const pw = pulseWaves[w];
+                const pd = Math.abs(Math.hypot(x - pw.x, y - pw.y) - pw.r);
+                if (pd < 28) {
+                  const boost = (1 - pd / 28) * pw.alpha;
+                  alpha = Math.min(0.85, alpha + boost);
+                  tint = true;
+                }
+              }
+
+              ctx.fillStyle = tint
+                ? ('rgba(16, 185, 129, ' + alpha.toFixed(3) + ')')
+                : ('rgba(161, 161, 170, ' + alpha.toFixed(3) + ')');
+              ctx.beginPath();
+              ctx.arc(drawX, drawY, radius, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+
+          for (let w = pulseWaves.length - 1; w >= 0; w--) {
+            pulseWaves[w].r += 7.5;
+            pulseWaves[w].alpha *= 0.965;
+            if (pulseWaves[w].alpha < 0.015) pulseWaves.splice(w, 1);
+          }
+
+          // Smooth damped 3D card tilt physics
+          const cards = document.querySelectorAll('.acct-card');
+          for (let i = 0; i < cards.length; i++) {
+            const card = cards[i];
+            if (card.classList.contains('menu-open') || renamingMemberId) {
+              card.style.transform = '';
+              continue;
+            }
+            let st = tiltState.get(card);
+            if (!st) {
+              st = { rx: 0, ry: 0, lift: 0 };
+              tiltState.set(card, st);
+            }
+            const r = card.getBoundingClientRect();
+            const inside =
+              pointerX >= r.left &&
+              pointerX <= r.right &&
+              pointerY >= r.top &&
+              pointerY <= r.bottom;
+
+            let targetRx = 0, targetRy = 0, targetLift = 0;
+            if (inside && r.width > 0 && r.height > 0) {
+              const nx = (pointerX - r.left) / r.width - 0.5;
+              const ny = (pointerY - r.top) / r.height - 0.5;
+              targetRx = ny * -4.2;
+              targetRy = nx * 4.2;
+              targetLift = -2.5;
+            }
+
+            st.rx += (targetRx - st.rx) * 0.14;
+            st.ry += (targetRy - st.ry) * 0.14;
+            st.lift += (targetLift - st.lift) * 0.14;
+
+            if (Math.abs(st.rx) > 0.02 || Math.abs(st.ry) > 0.02 || Math.abs(st.lift) > 0.05) {
+              card.style.transform =
+                'perspective(950px) translateY(' + st.lift.toFixed(2) + 'px) rotateX(' +
+                st.rx.toFixed(2) + 'deg) rotateY(' + st.ry.toFixed(2) + 'deg)';
+            } else if (card.style.transform) {
+              card.style.transform = '';
+            }
+          }
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
 
     document.addEventListener('click', (ev) => {
       if (openMenuMemberId && !ev.target.closest('.menu-wrap')) {
@@ -1066,12 +1400,14 @@ export function handleDashboardHtml(): Response {
     function setViewMode(mode) {
       viewMode = mode === 'table' ? 'table' : 'cards';
       localStorage.setItem('agy_view_mode', viewMode);
+      playEntranceNext = true;
       renderDashboard();
     }
 
     function setSortMode(mode) {
       sortMode = mode;
       localStorage.setItem('agy_sort_mode', sortMode);
+      playEntranceNext = true;
       renderDashboard();
     }
 
@@ -1124,16 +1460,6 @@ export function handleDashboardHtml(): Response {
       refreshRoom();
     }
 
-    function selectAccountTab(memberId, accountKey) {
-      selectedAccountByMember[memberId] = accountKey;
-      renderDashboard();
-    }
-
-    function toggleHiddenAccts(memberId) {
-      showHiddenAcctsByMember[memberId] = !showHiddenAcctsByMember[memberId];
-      renderDashboard();
-    }
-
     function toggleHiddenCardsSection() {
       showHiddenCards = !showHiddenCards;
       renderDashboard();
@@ -1152,9 +1478,6 @@ export function handleDashboardHtml(): Response {
           hidden: Boolean(hideFlag)
         })
       });
-      if (hideFlag && accountKey && selectedAccountByMember[memberId] === accountKey) {
-        delete selectedAccountByMember[memberId];
-      }
       showToast(hideFlag ? 'Hidden from room' : 'Restored to room');
       refreshRoom();
     }
@@ -1303,6 +1626,7 @@ export function handleDashboardHtml(): Response {
       activeRoomCode = data.room.viewToken;
       localStorage.setItem('agy_room_code', activeRoomCode);
       history.replaceState(null, '', '/?room=' + encodeURIComponent(activeRoomCode));
+      playEntranceNext = true;
       await refreshRoom();
       openInviteModal(displayName);
     }
@@ -1321,6 +1645,7 @@ export function handleDashboardHtml(): Response {
         }
       } catch {}
       activeRoomCode = code;
+      playEntranceNext = true;
       const ok = await refreshRoom();
       if (ok) {
         localStorage.setItem('agy_room_code', roomData.room.viewToken || code);
@@ -1339,6 +1664,7 @@ export function handleDashboardHtml(): Response {
       document.getElementById('roomCrumbName').style.display = 'none';
       document.getElementById('roomCodeChip').style.display = 'none';
       document.getElementById('landingView').style.display = 'grid';
+      window.updateSpotlightCoordinates();
     }
 
     function openInviteModal(presetName) {
@@ -1426,6 +1752,7 @@ export function handleDashboardHtml(): Response {
         updateNotifyBtn();
         renderDashboard();
         renderChart();
+        window.bindMagneticButtons();
         if (manual) showToast('Refreshed');
         return true;
       } catch {
@@ -1477,7 +1804,6 @@ export function handleDashboardHtml(): Response {
           if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
           return (b.lastUsedAt || b.lastSyncedAt || 0) - (a.lastUsedAt || a.lastSyncedAt || 0);
         }
-        // Default: best5h
         const a5 = getEffective5h(a, elapsedSec);
         const b5 = getEffective5h(b, elapsedSec);
         if (Math.abs(b5 - a5) > 0.005) return b5 - a5;
@@ -1486,19 +1812,12 @@ export function handleDashboardHtml(): Response {
       });
     }
 
-    function renderDashboard() {
+    function updateRibbonAndNotifications(elapsedSec) {
       if (!roomData) return;
-      const elapsedSec = Math.max(0, Math.floor((Date.now() - lastFetchClientMs) / 1000));
       const members = roomData.members || [];
       const threshold = roomData.room.lowThreshold || 0.15;
-
-      document.getElementById('viewBtnCards').classList.toggle('active', viewMode === 'cards');
-      document.getElementById('viewBtnTable').classList.toggle('active', viewMode === 'table');
-      document.getElementById('sortBtnBest').classList.toggle('active', sortMode === 'best5h');
-      document.getElementById('sortBtnRecent').classList.toggle('active', sortMode === 'recent');
-      document.getElementById('sortBtnName').classList.toggle('active', sortMode === 'name');
-
       const syncedVisible = members.filter(m => m.hasSynced && !m.effectiveHidden);
+
       let bestMember = null;
       let nextResetSec = null;
       let nextResetWho = '';
@@ -1529,6 +1848,7 @@ export function handleDashboardHtml(): Response {
                 const k = m.id + ':' + b.id + ':' + b.reset_time + ':reset';
                 if (!alertedBrowserKeys.has(k)) {
                   alertedBrowserKeys.add(k);
+                  window.triggerPulseWave();
                   new Notification('Quota Reset (100%): ' + m.displayName, {
                     body: g.name + ' (' + shortBucketLabel(b.name, b.window) + ') restored to 100%.'
                   });
@@ -1554,35 +1874,98 @@ export function handleDashboardHtml(): Response {
         : (poolCount + (poolCount === 1 ? ' pool' : ' pools'));
       const activeNames = Array.from(activePeopleSet);
 
-      document.getElementById('telemetryRibbon').innerHTML =
-        '<div class="metric-cell">' +
-          '<div class="metric-kicker">Best 5h Headroom</div>' +
-          '<div class="metric-main">' +
-            '<span class="metric-val">' + (bestMember ? Math.round(bestMember.val * 100) + '%' : '—') + '</span>' +
-            '<span class="metric-sub">' + (bestMember ? escapeHtml(bestMember.name) : 'Awaiting sync') + '</span>' +
+      const rbBestVal = document.getElementById('rbBestVal');
+      if (rbBestVal) {
+        rbBestVal.textContent = bestMember ? Math.round(bestMember.val * 100) + '%' : '—';
+        document.getElementById('rbBestSub').textContent = bestMember ? bestMember.name : 'Awaiting sync';
+        document.getElementById('rbCapVal').textContent = ps.distinctPoolCount ? (ps.deduplicatedGemini5hTotalPct ?? 0) + '%' : '—';
+        document.getElementById('rbCapSub').textContent = poolLabel;
+        document.getElementById('rbResetVal').textContent = nextResetSec ? formatShortDur(nextResetSec) : 'Ready';
+        document.getElementById('rbResetSub').textContent = nextResetWho || 'All windows full';
+        document.getElementById('rbOpsVal').textContent = String(activeNames.length);
+        document.getElementById('rbOpsSub').textContent = activeNames.length > 0 ? activeNames.join(', ') : 'Idle';
+      } else {
+        document.getElementById('telemetryRibbon').innerHTML =
+          '<div class="metric-cell">' +
+            '<div class="metric-kicker">Best 5h Headroom</div>' +
+            '<div class="metric-main">' +
+              '<span class="metric-val" id="rbBestVal">' + (bestMember ? Math.round(bestMember.val * 100) + '%' : '—') + '</span>' +
+              '<span class="metric-sub" id="rbBestSub">' + (bestMember ? escapeHtml(bestMember.name) : 'Awaiting sync') + '</span>' +
+            '</div>' +
           '</div>' +
-        '</div>' +
-        '<div class="metric-cell">' +
-          '<div class="metric-kicker">Combined Capacity</div>' +
-          '<div class="metric-main">' +
-            '<span class="metric-val">' + (ps.distinctPoolCount ? (ps.deduplicatedGemini5hTotalPct ?? 0) + '%' : '—') + '</span>' +
-            '<span class="metric-sub">' + escapeHtml(poolLabel) + '</span>' +
+          '<div class="metric-cell">' +
+            '<div class="metric-kicker">Combined Capacity</div>' +
+            '<div class="metric-main">' +
+              '<span class="metric-val" id="rbCapVal">' + (ps.distinctPoolCount ? (ps.deduplicatedGemini5hTotalPct ?? 0) + '%' : '—') + '</span>' +
+              '<span class="metric-sub" id="rbCapSub">' + escapeHtml(poolLabel) + '</span>' +
+            '</div>' +
           '</div>' +
-        '</div>' +
-        '<div class="metric-cell">' +
-          '<div class="metric-kicker">Next 5h Reset</div>' +
-          '<div class="metric-main">' +
-            '<span class="metric-val">' + (nextResetSec ? formatShortDur(nextResetSec) : 'Ready') + '</span>' +
-            '<span class="metric-sub">' + (nextResetWho ? escapeHtml(nextResetWho) : 'All windows full') + '</span>' +
+          '<div class="metric-cell">' +
+            '<div class="metric-kicker">Next 5h Reset</div>' +
+            '<div class="metric-main">' +
+              '<span class="metric-val" id="rbResetVal">' + (nextResetSec ? formatShortDur(nextResetSec) : 'Ready') + '</span>' +
+              '<span class="metric-sub" id="rbResetSub">' + (nextResetWho ? escapeHtml(nextResetWho) : 'All windows full') + '</span>' +
+            '</div>' +
           '</div>' +
-        '</div>' +
-        '<div class="metric-cell">' +
-          '<div class="metric-kicker">Active Operators</div>' +
-          '<div class="metric-main">' +
-            '<span class="metric-val">' + activeNames.length + '</span>' +
-            '<span class="metric-sub">' + (activeNames.length > 0 ? escapeHtml(activeNames.join(', ')) : 'Idle') + '</span>' +
-          '</div>' +
-        '</div>';
+          '<div class="metric-cell">' +
+            '<div class="metric-kicker">Active Operators</div>' +
+            '<div class="metric-main">' +
+              '<span class="metric-val" id="rbOpsVal">' + activeNames.length + '</span>' +
+              '<span class="metric-sub" id="rbOpsSub">' + (activeNames.length > 0 ? escapeHtml(activeNames.join(', ')) : 'Idle') + '</span>' +
+            '</div>' +
+          '</div>';
+      }
+    }
+
+    /* Surgical 1-second live tick without replacing DOM nodes (preserves 60fps 3D tilt & spotlight) */
+    function tickLiveDomOnly() {
+      if (!roomData) return;
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - lastFetchClientMs) / 1000));
+      updateRibbonAndNotifications(elapsedSec);
+
+      document.querySelectorAll('[data-live-ago]').forEach((el) => {
+        const ts = Number(el.getAttribute('data-live-ago') || 0);
+        if (ts > 0) el.textContent = formatAgoShort(ts);
+      });
+
+      document.querySelectorAll('[data-bucket-synced="1"]').forEach((wrap) => {
+        const origSec = Number(wrap.getAttribute('data-orig-sec') || 0);
+        const origFrac = Number(wrap.getAttribute('data-orig-frac') || 1);
+        const autoR = wrap.getAttribute('data-auto-reset') === '1';
+        const remSec = Math.max(0, origSec - elapsedSec);
+        const justReset = origSec > 0 && remSec === 0;
+        const frac = (autoR || justReset) ? 1 : origFrac;
+        const pct = Math.round(frac * 100);
+
+        const resetEl = wrap.querySelector('[data-role="reset"]');
+        const pctEl = wrap.querySelector('[data-role="pct"]');
+        const fillEl = wrap.querySelector('[data-role="fill"]');
+
+        if (resetEl) {
+          resetEl.textContent = (autoR || justReset) ? 'Reset 100%' : (remSec > 0 ? formatShortDur(remSec) : 'Ready');
+        }
+        if (pctEl) pctEl.textContent = pct + '%';
+        if (fillEl) {
+          fillEl.style.width = Math.max(0, Math.min(100, frac * 100)).toFixed(1) + '%';
+          fillEl.style.background = statusColor(frac);
+        }
+      });
+    }
+
+    function renderDashboard() {
+      if (!roomData) return;
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - lastFetchClientMs) / 1000));
+      const members = roomData.members || [];
+      const doEntrance = playEntranceNext;
+      playEntranceNext = false;
+
+      document.getElementById('viewBtnCards').classList.toggle('active', viewMode === 'cards');
+      document.getElementById('viewBtnTable').classList.toggle('active', viewMode === 'table');
+      document.getElementById('sortBtnBest').classList.toggle('active', sortMode === 'best5h');
+      document.getElementById('sortBtnRecent').classList.toggle('active', sortMode === 'recent');
+      document.getElementById('sortBtnName').classList.toggle('active', sortMode === 'name');
+
+      updateRibbonAndNotifications(elapsedSec);
 
       if (members.length === 0) {
         document.getElementById('accountsViewport').innerHTML =
@@ -1614,7 +1997,7 @@ export function handleDashboardHtml(): Response {
         '</div>';
       }
 
-      function renderCard(m, inHiddenTray) {
+      function renderCard(m, idx, inHiddenTray) {
         const allAccts = Array.isArray(m.accounts) ? m.accounts : [];
         const selectedAcct = allAccts[0] || null;
         const displayGroups = selectedAcct && selectedAcct.groups && selectedAcct.groups.length > 0
@@ -1635,26 +2018,26 @@ export function handleDashboardHtml(): Response {
 
         const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
         const lastUser = m.lastUser || null;
-        const agoStr = formatAgoShort(displayUsedAt);
+        const agoHtml = '<span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span>';
 
         let metaHtml = '';
         if (!m.hasSynced) {
           metaHtml = '<div class="meta-strip"><span>Awaiting initial sync</span></div>';
         } else if (m.userCollision && activeUsers.length >= 2) {
           metaHtml = '<div class="meta-strip collision">' +
-            '<div class="meta-left"><span class="operator-name" style="color:#fecaca;">Collision: ' + escapeHtml(activeUsers.join(' & ')) + '</span><span>· ' + escapeHtml(agoStr) + '</span></div>' +
+            '<div class="meta-left"><span class="operator-name" style="color:#fecaca;">Collision: ' + escapeHtml(activeUsers.join(' & ')) + '</span><span>· ' + agoHtml + '</span></div>' +
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         } else if (isAcctActive) {
           const who = activeUsers[0] ? ('In use by <span class="operator-name">' + escapeHtml(activeUsers[0]) + '</span> · ') : 'Active · ';
           metaHtml = '<div class="meta-strip">' +
-            '<div class="meta-left"><span>' + who + escapeHtml(agoStr) + '</span></div>' +
+            '<div class="meta-left"><span>' + who + agoHtml + '</span></div>' +
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         } else {
           const lastWho = lastUser && lastUser.name ? ('Last: <span class="operator-name">' + escapeHtml(lastUser.name) + '</span> · ') : 'Used ';
           metaHtml = '<div class="meta-strip">' +
-            '<div class="meta-left"><span>' + lastWho + escapeHtml(agoStr) + '</span><span class="nosync-badge">No sync</span></div>' +
+            '<div class="meta-left"><span>' + lastWho + agoHtml + '</span><span class="nosync-badge">No sync</span></div>' +
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         }
@@ -1675,7 +2058,8 @@ export function handleDashboardHtml(): Response {
             const origReset = b.resets_in_seconds || 0;
             const remSec = Math.max(0, origReset - elapsedSec);
             const justResetLive = origReset > 0 && remSec === 0;
-            const frac = !m.hasSynced ? 1 : (justResetLive ? 1 : (b.effective_remaining_fraction ?? b.remaining_fraction ?? 1));
+            const baseFrac = b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+            const frac = !m.hasSynced ? 1 : (justResetLive ? 1 : baseFrac);
             const pct = Math.round(frac * 100);
             const widthPct = Math.max(0, Math.min(100, frac * 100)).toFixed(1);
 
@@ -1685,16 +2069,16 @@ export function handleDashboardHtml(): Response {
             else if (remSec > 0) resetLabel = formatShortDur(remSec);
             else resetLabel = 'Ready';
 
-            return '<div class="q-item">' +
+            return '<div class="q-item" data-bucket-synced="' + (m.hasSynced ? '1' : '0') + '" data-orig-sec="' + origReset + '" data-orig-frac="' + baseFrac + '" data-auto-reset="' + (b.was_auto_reset ? '1' : '0') + '">' +
               '<div class="q-row-head">' +
                 '<div class="q-label-wrap">' +
                   '<span class="q-name">' + escapeHtml(shortBucketLabel(b.name, b.window)) + '</span>' +
-                  '<span class="q-reset">' + escapeHtml(resetLabel) + '</span>' +
+                  '<span class="q-reset" data-role="reset">' + escapeHtml(resetLabel) + '</span>' +
                 '</div>' +
-                '<span class="q-pct">' + (m.hasSynced ? (pct + '%') : '—') + '</span>' +
+                '<span class="q-pct" data-role="pct">' + (m.hasSynced ? (pct + '%') : '—') + '</span>' +
               '</div>' +
               '<div class="q-track">' +
-                '<div class="q-fill" style="width:' + (m.hasSynced ? widthPct : '0') + '%; background:' + statusColor(frac) + ';"></div>' +
+                '<div class="q-fill' + (isAcctActive ? ' live-sheen' : '') + '" data-role="fill" style="width:' + (m.hasSynced ? widthPct : '0') + '%; background:' + statusColor(frac) + ';"></div>' +
               '</div>' +
             '</div>';
           }).join('');
@@ -1716,8 +2100,10 @@ export function handleDashboardHtml(): Response {
 
         const paceStr = m.burnRate && m.burnRate.paceNote ? m.burnRate.paceNote : 'Steady / idle';
         const creditsClass = displayCredits > 0 ? 'cr-active' : '';
+        const isMenuOpen = openMenuMemberId === m.id;
+        const animStyle = doEntrance ? (' style="animation-delay:' + (idx * 0.055).toFixed(2) + 's;"') : '';
 
-        return '<div class="acct-card' + (inHiddenTray ? ' dimmed' : '') + '">' +
+        return '<div class="acct-card spotlight-box' + (doEntrance ? ' entrance' : '') + (isMenuOpen ? ' menu-open' : '') + (inHiddenTray ? ' dimmed' : '') + '"' + animStyle + '>' +
           '<div class="card-top">' +
             '<div class="id-group">' + titleHtml + '</div>' +
             '<div class="card-top-right">' +
@@ -1763,11 +2149,11 @@ export function handleDashboardHtml(): Response {
             const eff = (origSec > 0 && rem === 0) ? 1 : fracRaw;
             const pct = Math.round(eff * 100);
             const dur = rem > 0 ? formatShortDur(rem) : 'Ready';
-            return '<td class="tbl-bar-cell">' +
+            return '<td class="tbl-bar-cell" data-bucket-synced="1" data-orig-sec="' + (origSec || 0) + '" data-orig-frac="' + fracRaw + '" data-auto-reset="0">' +
               '<div class="tbl-bar-row">' +
-                '<div class="tbl-track"><div class="q-fill" style="width:' + (eff * 100).toFixed(1) + '%;background:' + statusColor(eff) + ';"></div></div>' +
-                '<span class="mono" style="font-weight:600;width:36px;">' + pct + '%</span>' +
-                '<span class="mono" style="font-size:11px;color:var(--fg-subtle);">' + escapeHtml(dur) + '</span>' +
+                '<div class="tbl-track"><div class="q-fill" data-role="fill" style="width:' + (eff * 100).toFixed(1) + '%;background:' + statusColor(eff) + ';"></div></div>' +
+                '<span class="mono" data-role="pct" style="font-weight:600;width:36px;">' + pct + '%</span>' +
+                '<span class="mono" data-role="reset" style="font-size:11px;color:var(--fg-subtle);">' + escapeHtml(dur) + '</span>' +
               '</div>' +
             '</td>';
           }
@@ -1776,7 +2162,7 @@ export function handleDashboardHtml(): Response {
           if (m.userCollision && activeUsers.length >= 2) {
             opText = '<span style="color:#fca5a5;">Collision: ' + escapeHtml(activeUsers.join(' & ')) + '</span>';
           } else if (isAcctActive) {
-            opText = '<span style="color:var(--fg);">' + escapeHtml(activeUsers[0] || 'Active') + '</span> <span style="color:var(--fg-subtle);">· ' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span>';
+            opText = '<span style="color:var(--fg);">' + escapeHtml(activeUsers[0] || 'Active') + '</span> <span style="color:var(--fg-subtle);">· <span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span></span>';
           } else {
             opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? ('Last: ' + lastUser.name) : 'Idle') + '</span> <span class="nosync-badge" style="margin-left:4px;">No sync</span>';
           }
@@ -1799,7 +2185,7 @@ export function handleDashboardHtml(): Response {
           '</tr>';
         }).join('');
 
-        return '<div class="table-wrap">' +
+        return '<div class="table-wrap spotlight-box' + (doEntrance ? ' entrance' : '') + '">' +
           '<table class="data-table">' +
             '<thead><tr>' +
               '<th>Account</th>' +
@@ -1820,7 +2206,7 @@ export function handleDashboardHtml(): Response {
         document.getElementById('accountsViewport').innerHTML = renderTable(visibleMembers, false);
       } else {
         document.getElementById('accountsViewport').innerHTML =
-          '<div class="cards-grid">' + visibleMembers.map(m => renderCard(m, false)).join('') + '</div>';
+          '<div class="cards-grid">' + visibleMembers.map((m, idx) => renderCard(m, idx, false)).join('') + '</div>';
       }
 
       if (hiddenMembers.length > 0) {
@@ -1831,13 +2217,16 @@ export function handleDashboardHtml(): Response {
           (showHiddenCards
             ? (viewMode === 'table'
                 ? renderTable(hiddenMembers, true)
-                : ('<div class="cards-grid">' + hiddenMembers.map(m => renderCard(m, true)).join('') + '</div>'))
+                : ('<div class="cards-grid">' + hiddenMembers.map((m, idx) => renderCard(m, idx, true)).join('') + '</div>'))
             : '');
       } else {
         document.getElementById('hiddenGridWrap').innerHTML = '';
       }
+
+      window.updateSpotlightCoordinates();
     }
 
+    /* Interactive Multi-Series Chart + Hover Crosshair Scrubber */
     function renderChart() {
       if (!roomData) return;
       const metric = document.getElementById('chartMetric').value;
@@ -1853,9 +2242,11 @@ export function handleDashboardHtml(): Response {
       }).join('');
       document.getElementById('chartLegend').innerHTML = legendHtml;
 
-      const W = 920, H = 185, padL = 38, padR = 12, padT = 10, padB = 24;
+      const W = 920, H = 190, padL = 38, padR = 12, padT = 12, padB = 24;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
+      activeChartGeom = { W, H, padL, padR, padT, padB, plotW, plotH, minT, rangeMs };
+      activeChartSeries = [];
 
       let paths = '';
       let totalPoints = 0;
@@ -1865,20 +2256,31 @@ export function handleDashboardHtml(): Response {
         const pts = (m.history || []).filter(p => p.t >= minT && p[metric] !== null && p[metric] !== undefined);
         if (pts.length === 0) return;
         totalPoints += pts.length;
-        const coords = pts.map(p => {
+        const mapped = pts.map(p => {
+          const val = Math.max(0, Math.min(100, p[metric]));
           const x = padL + ((p.t - minT) / rangeMs) * plotW;
-          const y = padT + (1 - Math.max(0, Math.min(100, p[metric])) / 100) * plotH;
-          return x.toFixed(1) + ',' + y.toFixed(1);
+          const y = padT + (1 - val / 100) * plotH;
+          return { t: p.t, val, x, y };
         });
+        activeChartSeries.push({ name: m.displayName, stroke, pts: mapped });
+
+        const coords = mapped.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1));
         if (coords.length === 1) {
-          const [cx, cy] = coords[0].split(',');
-          paths += '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="' + stroke + '" />';
+          paths += '<circle cx="' + mapped[0].x.toFixed(1) + '" cy="' + mapped[0].y.toFixed(1) + '" r="3" fill="' + stroke + '" />';
         } else {
-          paths += '<polyline fill="none" stroke="' + stroke + '" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" points="' + coords.join(' ') + '" />';
-          const [lx, ly] = coords[coords.length - 1].split(',');
-          paths += '<circle cx="' + lx + '" cy="' + ly + '" r="2.75" fill="' + stroke + '" />';
+          // Subtle gradient area fill under active curve
+          const areaCoords = mapped[0].x.toFixed(1) + ',' + (padT + plotH).toFixed(1) + ' ' +
+            coords.join(' ') + ' ' +
+            mapped[mapped.length - 1].x.toFixed(1) + ',' + (padT + plotH).toFixed(1);
+          paths += '<polygon points="' + areaCoords + '" fill="' + stroke + '" fill-opacity="0.045" />';
+          paths += '<polyline fill="none" stroke="' + stroke + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="' + coords.join(' ') + '" />';
+          const last = mapped[mapped.length - 1];
+          paths += '<circle cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="3" fill="' + stroke + '" />';
         }
       });
+
+      const tt = document.getElementById('chartTooltip');
+      if (tt) tt.style.display = 'none';
 
       if (totalPoints === 0) {
         document.getElementById('chartContainer').innerHTML =
@@ -1898,12 +2300,64 @@ export function handleDashboardHtml(): Response {
       grid += '<text x="' + (W - padR) + '" y="' + (H - 5) + '" fill="#71717a" font-family="JetBrains Mono, monospace" font-size="10" text-anchor="end">now</text>';
 
       document.getElementById('chartContainer').innerHTML =
-        '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:auto; display:block;">' +
+        '<svg id="telemetrySvg" viewBox="0 0 ' + W + ' ' + H + '" style="width:100%; height:auto; display:block; cursor:crosshair;">' +
           grid + paths +
+          '<g id="scrubOverlay" style="display:none;"></g>' +
         '</svg>';
+
+      const svgEl = document.getElementById('telemetrySvg');
+      const overlay = document.getElementById('scrubOverlay');
+      const stage = document.getElementById('chartStage');
+
+      svgEl.onpointermove = (ev) => {
+        if (!activeChartGeom || activeChartSeries.length === 0) return;
+        const rect = svgEl.getBoundingClientRect();
+        const relX = ((ev.clientX - rect.left) / rect.width) * activeChartGeom.W;
+        const clampedX = Math.max(activeChartGeom.padL, Math.min(activeChartGeom.W - activeChartGeom.padR, relX));
+        const hoverT = activeChartGeom.minT + ((clampedX - activeChartGeom.padL) / activeChartGeom.plotW) * activeChartGeom.rangeMs;
+
+        let overlaySvg = '<line x1="' + clampedX.toFixed(1) + '" y1="' + activeChartGeom.padT + '" x2="' + clampedX.toFixed(1) + '" y2="' + (activeChartGeom.padT + activeChartGeom.plotH) + '" stroke="#52525b" stroke-width="1" stroke-dasharray="3 3" />';
+        let rowsHtml = '';
+
+        activeChartSeries.forEach((ser) => {
+          let best = ser.pts[0];
+          let minDiff = Math.abs(best.t - hoverT);
+          for (let k = 1; k < ser.pts.length; k++) {
+            const d = Math.abs(ser.pts[k].t - hoverT);
+            if (d < minDiff) {
+              minDiff = d;
+              best = ser.pts[k];
+            }
+          }
+          overlaySvg += '<circle cx="' + best.x.toFixed(1) + '" cy="' + best.y.toFixed(1) + '" r="4.5" fill="#09090b" stroke="' + ser.stroke + '" stroke-width="2" />';
+          rowsHtml += '<div class="tt-row">' +
+            '<span style="display:inline-flex;align-items:center;gap:5px;color:var(--fg-secondary);"><span style="width:6px;height:6px;border-radius:50%;background:' + ser.stroke + ';"></span>' + escapeHtml(ser.name) + '</span>' +
+            '<span class="mono" style="font-weight:600;color:var(--fg);">' + best.val.toFixed(1) + '%</span>' +
+          '</div>';
+        });
+
+        overlay.innerHTML = overlaySvg;
+        overlay.style.display = 'block';
+
+        const dtStr = new Date(hoverT).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        tt.innerHTML = '<div class="tt-time">' + escapeHtml(dtStr) + '</div>' + rowsHtml;
+        tt.style.display = 'block';
+
+        const stageRect = stage.getBoundingClientRect();
+        const pxLeft = ev.clientX - stageRect.left;
+        const ttWidth = tt.offsetWidth || 160;
+        const leftPos = (pxLeft + ttWidth + 18 > stageRect.width) ? Math.max(6, pxLeft - ttWidth - 14) : (pxLeft + 14);
+        tt.style.left = leftPos.toFixed(0) + 'px';
+      };
+
+      svgEl.onpointerleave = () => {
+        overlay.style.display = 'none';
+        tt.style.display = 'none';
+      };
     }
 
     (async function init() {
+      window.bindMagneticButtons();
       const params = new URLSearchParams(window.location.search);
       const urlRoom = params.get('room') || params.get('code') || '';
       const savedRoom = localStorage.getItem('agy_room_code') || '';
@@ -1916,6 +2370,7 @@ export function handleDashboardHtml(): Response {
         }
       } else {
         document.getElementById('landingView').style.display = 'grid';
+        window.updateSpotlightCoordinates();
       }
 
       pollTimer = setInterval(() => {
@@ -1923,7 +2378,7 @@ export function handleDashboardHtml(): Response {
       }, 30000);
 
       tickTimer = setInterval(() => {
-        if (activeRoomCode && roomData && !openMenuMemberId && !renamingMemberId) renderDashboard();
+        if (activeRoomCode && roomData && !openMenuMemberId && !renamingMemberId) tickLiveDomOnly();
       }, 1000);
     })();
   </script>
