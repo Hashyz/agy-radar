@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS usage_snapshots (
   claude_5h REAL,
   claude_weekly REAL,
   remaining_credits INTEGER NOT NULL DEFAULT 0,
+  sync_trigger TEXT NOT NULL DEFAULT 'prompt',
   FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
 );
 

@@ -1,4 +1,5 @@
 import { dispatchRoomAlert, evaluatePushAlerts } from './alerts';
+import { analyzeRoomPools, PoolEntityInput } from './pools';
 import {
   Env,
   MemberAccountRow,
@@ -85,6 +86,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       claude_5h REAL,
       claude_weekly REAL,
       remaining_credits INTEGER NOT NULL DEFAULT 0,
+      sync_trigger TEXT NOT NULL DEFAULT 'prompt',
       FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_snapshots_room_time ON usage_snapshots(room_id, recorded_at)`,
@@ -101,6 +103,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   // Auto-migrate existing D1 members table if created before multi-account support
   await db.prepare(`ALTER TABLE members ADD COLUMN masked_email TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN active_account_key TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE usage_snapshots ADD COLUMN sync_trigger TEXT NOT NULL DEFAULT 'prompt'`).run().catch(() => {});
   schemaInitialized = true;
 }
 
@@ -554,11 +557,13 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       Math.abs((fracs.claudeWeekly ?? 1) - (lastSnap.claude_weekly ?? 1)) >= 0.01 ||
       remainingCredits !== lastSnap.remaining_credits;
 
+    const syncTrigger = body.trigger === 'poll' ? 'poll' : 'prompt';
+
     if (changedSignificantly && nextGroups.length > 0) {
       await env.DB.prepare(
         `INSERT INTO usage_snapshots
-         (member_id, room_id, recorded_at, gemini_5h, gemini_weekly, claude_5h, claude_weekly, remaining_credits)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+         (member_id, room_id, recorded_at, gemini_5h, gemini_weekly, claude_5h, claude_weekly, remaining_credits, sync_trigger)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
           member.id,
@@ -568,7 +573,8 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           fracs.geminiWeekly,
           fracs.claude5h,
           fracs.claudeWeekly,
-          remainingCredits
+          remainingCredits,
+          syncTrigger
         )
         .run();
     }
@@ -797,9 +803,62 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       };
     });
 
+    // Run Shared vs Independent Pool Fingerprinting & Per-Member Burn Attribution
+    const poolInputs: PoolEntityInput[] = [];
+    for (const m of members) {
+      if (m.accounts && m.accounts.length > 0) {
+        for (const a of m.accounts) {
+          poolInputs.push({
+            entityId: `${m.id}:${a.accountKey}`,
+            memberId: m.id,
+            displayName: m.displayName,
+            maskedEmail: a.maskedEmail,
+            hasSynced: m.hasSynced,
+            lastSyncedAt: a.lastSyncedAt,
+            remainingCredits: a.remainingCredits,
+            groups: a.groups,
+          });
+        }
+      } else {
+        poolInputs.push({
+          entityId: `${m.id}:primary`,
+          memberId: m.id,
+          displayName: m.displayName,
+          maskedEmail: m.maskedEmail || '',
+          hasSynced: m.hasSynced,
+          lastSyncedAt: m.lastSyncedAt,
+          remainingCredits: m.remainingCredits,
+          groups: m.groups,
+        });
+      }
+    }
+
+    const poolRes = analyzeRoomPools(poolInputs, snapsRes.results || []);
+    const enrichedMembers = members.map((m) => {
+      const enrichedAccounts = (m.accounts || []).map((a) => ({
+        ...a,
+        pool: poolRes.byEntityId.get(`${m.id}:${a.accountKey}`) || null,
+      }));
+      const primaryKey =
+        m.accounts && m.accounts.length > 0
+          ? `${m.id}:${m.activeAccountKey || m.accounts[0].accountKey}`
+          : `${m.id}:primary`;
+      return {
+        ...m,
+        accounts: enrichedAccounts,
+        pool: poolRes.byEntityId.get(primaryKey) || enrichedAccounts[0]?.pool || null,
+      };
+    });
+
     return jsonResponse({
       ok: true,
       serverTime: now,
+      poolSummary: {
+        distinctPoolCount: poolRes.distinctPoolCount,
+        sharedPoolCount: poolRes.sharedPoolCount,
+        deduplicatedGemini5hTotalPct: poolRes.deduplicatedGemini5hTotalPct,
+        deduplicatedGeminiWeeklyAvgPct: poolRes.deduplicatedGeminiWeeklyAvgPct,
+      },
       room: {
         id: room.id,
         name: room.name,
@@ -813,7 +872,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         createdAt: room.created_at,
       },
       callerMemberId,
-      members,
+      members: enrichedMembers,
     });
   }
 

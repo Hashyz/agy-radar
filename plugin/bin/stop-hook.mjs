@@ -34,7 +34,12 @@ async function main() {
     if (hasProxy && process.env.NODE_USE_ENV_PROXY !== '1') {
       execFileSync(
         process.execPath,
-        [path.join(__dirname, 'collector.mjs'), '--push', ...(modelName ? [`--model=${modelName}`] : [])],
+        [
+          path.join(__dirname, 'collector.mjs'),
+          '--push',
+          '--trigger=prompt',
+          ...(modelName ? [`--model=${modelName}`] : []),
+        ],
         {
           env: { ...process.env, NODE_USE_ENV_PROXY: '1' },
           timeout: 12000,
@@ -46,6 +51,7 @@ async function main() {
       await collectAndPushUsage({
         pluginRoot: process.env.PLUGIN_ROOT || undefined,
         lastModel: modelName,
+        trigger: 'prompt',
       });
     }
   } catch {

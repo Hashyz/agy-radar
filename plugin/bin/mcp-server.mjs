@@ -17166,32 +17166,36 @@ function formatMarkdownSummary(state) {
     return lines2.join("\n");
   }
   const room = state.roomData.room;
+  const ps = state.roomData.poolSummary;
   const members2 = state.roomData.members || [];
+  const poolLine = ps?.distinctPoolCount ? `Pools: **${ps.distinctPoolCount} distinct** (${ps.sharedPoolCount || 0} shared) \xB7 Deduplicated Gemini 5h Total: **${ps.deduplicatedGemini5hTotalPct}%**` : "";
   const lines = [
     `### Team Usage \u2014 ${room.name} (\`${room.inviteCode}\`)`,
     `Web Dashboard: ${room.dashboardUrl}`,
+    ...poolLine ? [poolLine] : [],
     "",
-    "| Member | Account | Gemini 5h | Gemini Weekly | Claude/GPT 5h | Claude/GPT Weekly | Credits | Last Model |",
-    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
+    "| Member | Account | Tier & Pool | Gemini 5h | Gemini Weekly | Claude/GPT 5h | Credits |",
+    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
   ];
   for (const m of members2) {
     if (!m.hasSynced) {
-      lines.push(`| **${m.displayName}** | \u2014 | *(unsynced)* | \u2014 | \u2014 | \u2014 | 0 | \u2014 |`);
+      lines.push(`| **${m.displayName}** | \u2014 | \u2014 | *(unsynced)* | \u2014 | \u2014 | 0 |`);
       continue;
     }
     const g5 = m.summary.gemini5h !== null ? `${Math.round(m.summary.gemini5h * 100)}% (${formatSec(m.summary.gemini5hResetSec)})` : "\u2014";
     const gw = m.summary.geminiWeekly !== null ? `${Math.round(m.summary.geminiWeekly * 100)}% (${formatSec(m.summary.geminiWeeklyResetSec)})` : "\u2014";
     const c5 = m.summary.claude5h !== null ? `${Math.round(m.summary.claude5h * 100)}% (${formatSec(m.summary.claude5hResetSec)})` : "\u2014";
-    const cw = m.summary.claudeWeekly !== null ? `${Math.round(m.summary.claudeWeekly * 100)}% (${formatSec(m.summary.claudeWeeklyResetSec)})` : "\u2014";
     const acctBadge = m.maskedEmail ? `\`${m.maskedEmail}\`` : "\u2014";
+    const tierPool = m.pool ? `${m.pool.planTier !== "Unknown" ? `**${m.pool.planTier}** \xB7 ` : ""}${m.pool.statusLabel}` : "\u2014";
     lines.push(
-      `| **${m.displayName}**${m.isSelf ? " *(you)*" : ""} | ${acctBadge} | ${g5} | ${gw} | ${c5} | ${cw} | ${m.remainingCredits ?? 0} | ${m.lastModel || "\u2014"} |`
+      `| **${m.displayName}**${m.isSelf ? " *(you)*" : ""} | ${acctBadge} | ${tierPool} | ${g5} | ${gw} | ${c5} | ${m.remainingCredits ?? 0} |`
     );
     for (const alt of (m.accounts || []).filter((a) => !a.isActive)) {
       const ag5 = alt.summary?.gemini5h !== null ? `${Math.round(alt.summary.gemini5h * 100)}% (${formatSec(alt.summary.gemini5hResetSec)})` : "\u2014";
       const agw = alt.summary?.geminiWeekly !== null ? `${Math.round(alt.summary.geminiWeekly * 100)}% (${formatSec(alt.summary.geminiWeeklyResetSec)})` : "\u2014";
+      const altPool = alt.pool ? alt.pool.statusLabel : "Switched";
       lines.push(
-        `| \u21B3 *switched* | \`${alt.maskedEmail}\` | ${ag5} | ${agw} | \u2014 | \u2014 | ${alt.remainingCredits ?? 0} | ${alt.lastModel || "\u2014"} |`
+        `| \u21B3 *switched* | \`${alt.maskedEmail}\` | ${altPool} | ${ag5} | ${agw} | \u2014 | ${alt.remainingCredits ?? 0} |`
       );
     }
   }

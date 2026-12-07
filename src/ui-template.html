@@ -91,6 +91,14 @@
     .acct-tab.ready:not(.selected) { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
     .acct-x { margin-left: 2px; opacity: 0.65; font-family: sans-serif; padding: 0 2px; }
     .acct-x:hover { opacity: 1; color: var(--red); }
+    .pool-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+      padding: 5px 8px; border-radius: 7px; font-size: 10.5px; font-weight: 600; margin-bottom: 8px;
+      background: rgba(16, 185, 129, 0.09); border: 1px solid rgba(16, 185, 129, 0.3); color: #86efac;
+    }
+    .pool-bar.shared { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.42); color: #fcd34d; }
+    .pool-bar.idle { background: rgba(100, 116, 139, 0.1); border-color: var(--border); color: var(--text-muted); }
+    .pool-burn { width: 100%; font-size: 10px; font-weight: 500; color: #fde68a; }
 
     .g-title { font-size: 12px; font-weight: 700; margin: 8px 0 5px; }
     .b-row {

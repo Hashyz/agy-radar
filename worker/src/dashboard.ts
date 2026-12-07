@@ -137,6 +137,22 @@ export function handleDashboardHtml(): Response {
     .pill-credits { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
     .pill-model { color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35); background: rgba(139, 92, 246, 0.12); max-width: 165px; overflow: hidden; text-overflow: ellipsis; }
     .pill-email { color: #67e8f9; border-color: rgba(6, 182, 212, 0.35); background: rgba(6, 182, 212, 0.1); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+    .pill-tier-pro { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12); }
+    .pill-tier-free { color: #94a3b8; border-color: #334155; background: rgba(51, 65, 85, 0.25); }
+    .pool-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 6px 10px; border-radius: 8px; font-size: 11.5px; font-weight: 600; margin-bottom: 12px;
+      background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.28); color: #86efac;
+    }
+    .pool-banner.shared {
+      background: rgba(245, 158, 11, 0.11); border-color: rgba(245, 158, 11, 0.42); color: #fcd34d;
+    }
+    .pool-banner.idle {
+      background: rgba(100, 116, 139, 0.1); border-color: rgba(100, 116, 139, 0.3); color: #94a3b8;
+    }
+    .pool-burn-note {
+      width: 100%; font-size: 11px; font-weight: 500; color: #fde68a; margin-top: 2px;
+    }
     .acct-tabs {
       display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;
       padding-bottom: 10px; border-bottom: 1px dashed var(--border-subtle);
@@ -787,11 +803,21 @@ export function handleDashboardHtml(): Response {
         }
       }
 
+      const ps = roomData.poolSummary || {};
+      const poolTitleVal = ps.distinctPoolCount
+        ? (ps.sharedPoolCount > 0
+            ? (ps.distinctPoolCount + ' Pools (' + ps.sharedPoolCount + ' Shared)')
+            : (ps.distinctPoolCount + ' Independent'))
+        : members.length + ' Members';
+      const poolSubVal = ps.distinctPoolCount
+        ? ('Deduplicated 5h total: ' + (ps.deduplicatedGemini5hTotalPct ?? 0) + '% (' + onlineCount + ' online)')
+        : (onlineCount + ' active recently');
+
       document.getElementById('summaryStrip').innerHTML =
         '<div class="stat-tile">' +
-          '<div class="stat-label">Team Members</div>' +
-          '<div class="stat-val">' + members.length + '</div>' +
-          '<div class="stat-sub">' + onlineCount + ' active recently</div>' +
+          '<div class="stat-label">Quota Pools (' + members.length + ' Members)</div>' +
+          '<div class="stat-val">' + escapeHtml(poolTitleVal) + '</div>' +
+          '<div class="stat-sub">' + escapeHtml(poolSubVal) + '</div>' +
         '</div>' +
         '<div class="stat-tile">' +
           '<div class="stat-label">Most Gemini 5h Left</div>' +
@@ -888,10 +914,32 @@ export function handleDashboardHtml(): Response {
         const emailBadge = activeEmailLabel
           ? '<span class="pill pill-email" title="Active signed-in account (masked locally)">' + escapeHtml(activeEmailLabel) + '</span>'
           : '';
+        const poolInfo = (selectedAcct && selectedAcct.pool) ? selectedAcct.pool : (m.pool || null);
+        const tierLabel = poolInfo && poolInfo.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
+        const tierBadge = tierLabel
+          ? '<span class="pill ' + (tierLabel.includes('Pro') ? 'pill-tier-pro' : 'pill-tier-free') + '" title="Inferred from available model entitlements">' + escapeHtml(tierLabel) + '</span>'
+          : '';
         const modelBadge = displayModel
           ? '<span class="pill pill-model" title="Last active model">✦ ' + escapeHtml(displayModel) + '</span>'
           : '';
         const creditsBadge = '<span class="pill pill-credits">⚡ ' + displayCredits + ' Credits</span>';
+
+        let poolBannerHtml = '';
+        if (m.hasSynced && poolInfo) {
+          const pCls = poolInfo.status === 'shared' ? 'shared' : (poolInfo.status === 'independent' ? '' : 'idle');
+          let burnLine = '';
+          if (poolInfo.status === 'shared' && Array.isArray(poolInfo.sharedBurnBreakdown) && poolInfo.sharedBurnBreakdown.length > 0) {
+            const parts = poolInfo.sharedBurnBreakdown.map(b =>
+              escapeHtml(b.name) + ' used ' + b.weeklyUsedPct + '% wk (' + b.fiveHourUsedPct + '% 5h)'
+            );
+            burnLine = '<div class="pool-burn-note">Shared Pool Burn: ' + parts.join(' · ') + '</div>';
+          }
+          poolBannerHtml = '<div class="pool-banner ' + pCls + '" title="' + escapeHtml(poolInfo.tooltip || '') + '">' +
+            '<span>' + escapeHtml(poolInfo.statusLabel) + '</span>' +
+            tierBadge +
+            burnLine +
+          '</div>';
+        }
 
         return '<div class="member-card">' +
           '<div class="card-head">' +
@@ -909,6 +957,7 @@ export function handleDashboardHtml(): Response {
             '<div class="badges-col">' + creditsBadge + modelBadge + '</div>' +
           '</div>' +
           acctTabsHtml +
+          poolBannerHtml +
           groupsHtml +
           '<div class="card-foot">' +
             '<span>🔥 ' + escapeHtml(m.burnRate ? m.burnRate.paceNote : 'Steady') + '</span>' +

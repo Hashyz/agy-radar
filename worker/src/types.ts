@@ -74,4 +74,5 @@ export interface SnapshotRow {
   claude_5h: number | null;
   claude_weekly: number | null;
   remaining_credits: number;
+  sync_trigger?: string;
 }

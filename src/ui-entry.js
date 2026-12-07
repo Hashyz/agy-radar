@@ -288,6 +288,24 @@ function render() {
         })
         .join('');
 
+      const poolInfo = selAcct?.pool || m.pool || null;
+      const tierStr = poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
+      let poolBarHtml = '';
+      if (m.hasSynced && poolInfo) {
+        const cls = poolInfo.status === 'shared' ? 'shared' : poolInfo.status === 'independent' ? '' : 'idle';
+        const burnHtml =
+          poolInfo.status === 'shared' && poolInfo.sharedBurnBreakdown?.length
+            ? `<div class="pool-burn">Burn: ${poolInfo.sharedBurnBreakdown
+                .map((b) => `${escapeHtml(b.name)} ${b.weeklyUsedPct}% wk`)
+                .join(' · ')}</div>`
+            : '';
+        poolBarHtml = `<div class="pool-bar ${cls}" title="${escapeHtml(poolInfo.tooltip || '')}">
+          <span>${escapeHtml(poolInfo.statusLabel)}</span>
+          ${tierStr ? `<span class="pill">${escapeHtml(tierStr)}</span>` : ''}
+          ${burnHtml}
+        </div>`;
+      }
+
       return `<div class="card">
         <div class="card-head">
           <div class="u-row">
@@ -303,6 +321,7 @@ function render() {
           </div>
         </div>
         ${acctTabsHtml}
+        ${poolBarHtml}
         ${groups}
         <div class="foot">
           <span>🔥 ${escapeHtml(m.burnRate?.paceNote || 'Steady')}</span>
@@ -318,7 +337,11 @@ function render() {
         <div class="badge-icon">✦</div>
         <div style="min-width:0;">
           <div class="room-title">${escapeHtml(room.name || 'Quota Radar')}</div>
-          <div class="room-sub">Code: <b>${escapeHtml(inviteCode)}</b> · ${members.length} member${members.length === 1 ? '' : 's'}</div>
+          <div class="room-sub">Code: <b>${escapeHtml(inviteCode)}</b> · ${
+            currentState.roomData?.poolSummary?.distinctPoolCount
+              ? `${currentState.roomData.poolSummary.distinctPoolCount} pool${currentState.roomData.poolSummary.distinctPoolCount === 1 ? '' : 's'} (${currentState.roomData.poolSummary.deduplicatedGemini5hTotalPct}% total 5h)`
+              : `${members.length} member${members.length === 1 ? '' : 's'}`
+          }</div>
         </div>
       </div>
       <div class="btn-row">

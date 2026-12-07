@@ -148,18 +148,23 @@ function formatMarkdownSummary(state) {
   }
 
   const room = state.roomData.room;
+  const ps = state.roomData.poolSummary;
   const members = state.roomData.members || [];
+  const poolLine = ps?.distinctPoolCount
+    ? `Pools: **${ps.distinctPoolCount} distinct** (${ps.sharedPoolCount || 0} shared) · Deduplicated Gemini 5h Total: **${ps.deduplicatedGemini5hTotalPct}%**`
+    : '';
   const lines = [
     `### Team Usage — ${room.name} (\`${room.inviteCode}\`)`,
     `Web Dashboard: ${room.dashboardUrl}`,
+    ...(poolLine ? [poolLine] : []),
     '',
-    '| Member | Account | Gemini 5h | Gemini Weekly | Claude/GPT 5h | Claude/GPT Weekly | Credits | Last Model |',
-    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+    '| Member | Account | Tier & Pool | Gemini 5h | Gemini Weekly | Claude/GPT 5h | Credits |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
   ];
 
   for (const m of members) {
     if (!m.hasSynced) {
-      lines.push(`| **${m.displayName}** | — | *(unsynced)* | — | — | — | 0 | — |`);
+      lines.push(`| **${m.displayName}** | — | — | *(unsynced)* | — | — | 0 |`);
       continue;
     }
     const g5 =
@@ -174,13 +179,12 @@ function formatMarkdownSummary(state) {
       m.summary.claude5h !== null
         ? `${Math.round(m.summary.claude5h * 100)}% (${formatSec(m.summary.claude5hResetSec)})`
         : '—';
-    const cw =
-      m.summary.claudeWeekly !== null
-        ? `${Math.round(m.summary.claudeWeekly * 100)}% (${formatSec(m.summary.claudeWeeklyResetSec)})`
-        : '—';
     const acctBadge = m.maskedEmail ? `\`${m.maskedEmail}\`` : '—';
+    const tierPool = m.pool
+      ? `${m.pool.planTier !== 'Unknown' ? `**${m.pool.planTier}** · ` : ''}${m.pool.statusLabel}`
+      : '—';
     lines.push(
-      `| **${m.displayName}**${m.isSelf ? ' *(you)*' : ''} | ${acctBadge} | ${g5} | ${gw} | ${c5} | ${cw} | ${m.remainingCredits ?? 0} | ${m.lastModel || '—'} |`
+      `| **${m.displayName}**${m.isSelf ? ' *(you)*' : ''} | ${acctBadge} | ${tierPool} | ${g5} | ${gw} | ${c5} | ${m.remainingCredits ?? 0} |`
     );
     for (const alt of (m.accounts || []).filter((a) => !a.isActive)) {
       const ag5 =
@@ -191,8 +195,9 @@ function formatMarkdownSummary(state) {
         alt.summary?.geminiWeekly !== null
           ? `${Math.round(alt.summary.geminiWeekly * 100)}% (${formatSec(alt.summary.geminiWeeklyResetSec)})`
           : '—';
+      const altPool = alt.pool ? alt.pool.statusLabel : 'Switched';
       lines.push(
-        `| ↳ *switched* | \`${alt.maskedEmail}\` | ${ag5} | ${agw} | — | — | ${alt.remainingCredits ?? 0} | ${alt.lastModel || '—'} |`
+        `| ↳ *switched* | \`${alt.maskedEmail}\` | ${altPool} | ${ag5} | ${agw} | — | ${alt.remainingCredits ?? 0} |`
       );
     }
   }

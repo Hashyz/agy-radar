@@ -312,6 +312,8 @@ export async function collectAndPushUsage(options = {}) {
   const effectiveMaskedEmail = local.maskedEmail || cfg.maskedEmail || '';
   const effectiveAccountKey = local.accountKey || cfg.accountKey || '';
 
+  const trigger = options.trigger === 'prompt' ? 'prompt' : 'poll';
+
   let pushRes;
   try {
     pushRes = await httpJson(`${cfg.serverUrl}/api/usage/push`, {
@@ -322,6 +324,7 @@ export async function collectAndPushUsage(options = {}) {
         remainingCredits: local.remainingCredits,
         maskedEmail: effectiveMaskedEmail,
         accountKey: effectiveAccountKey,
+        trigger,
         groups: local.groups,
       },
     });
@@ -374,8 +377,9 @@ if (isMain) {
   const rawArgs = process.argv.slice(2);
   const args = new Set(rawArgs);
   const modelArg = rawArgs.find((a) => a.startsWith('--model='))?.slice('--model='.length) || '';
+  const triggerArg = rawArgs.find((a) => a.startsWith('--trigger='))?.slice('--trigger='.length) || 'poll';
   if (args.has('--push')) {
-    collectAndPushUsage({ lastModel: modelArg || undefined })
+    collectAndPushUsage({ lastModel: modelArg || undefined, trigger: triggerArg })
       .then((res) => {
         if (res.ok) {
           console.log(`  Synced usage to room "${res.room?.name || ''}" (${res.room?.inviteCode || ''}).`);
