@@ -139,6 +139,8 @@ export function handleDashboardHtml(): Response {
     .pill-email { color: #67e8f9; border-color: rgba(6, 182, 212, 0.35); background: rgba(6, 182, 212, 0.1); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
     .pill-email.inactive { color: var(--text-muted); border-color: var(--border); background: rgba(100, 116, 139, 0.12); }
     .pill-nosync { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); font-size: 10.5px; }
+    .pill-user { color: #86efac; border-color: rgba(34, 197, 94, 0.4); background: rgba(34, 197, 94, 0.12); font-size: 10.5px; }
+    .pill-collision { color: #fecaca; border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.18); font-size: 10.5px; }
     .icon-btn {
       background: transparent; border: 1px solid transparent; color: var(--text-dim);
       cursor: pointer; font-size: 11px; padding: 2px 6px; border-radius: 5px;
@@ -1018,14 +1020,19 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }).join('');
 
-        const emailBadge = displayEmailLabel
+        const showEmailPill = displayEmailLabel && displayEmailLabel.toLowerCase() !== String(m.displayName || '').toLowerCase();
+        const emailBadge = showEmailPill
           ? '<span class="pill pill-email' + (!isAcctActive ? ' inactive' : '') + '" title="Signed-in account (masked locally)">' + escapeHtml(displayEmailLabel) + '</span>'
+          : '';
+        const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
+        const lastUser = m.lastUser || null;
+        const usedByBadge = (m.userCollision && activeUsers.length >= 2)
+          ? '<span class="pill pill-collision" title="Multiple friends actively using this same account!">👥 Used by ' + escapeHtml(activeUsers.join(' & ')) + '</span>'
+          : (isAcctActive && activeUsers.length === 1)
+          ? '<span class="pill pill-user">👤 Used by ' + escapeHtml(activeUsers[0]) + '</span>'
           : '';
         const noSyncBadge = (m.hasSynced && !isAcctActive)
           ? '<span class="pill pill-nosync" title="Not actively syncing in current IDE session">No sync</span>'
-          : '';
-        const singleAcctHideBtn = (displayAcctKey && !showTabRow)
-          ? '<button class="icon-btn" title="' + (isSelHidden ? 'Unhide account' : 'Hide unused account') + '" onclick="toggleVisibility(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(displayAcctKey) + '\\', ' + (isSelHidden ? 'false' : 'true') + ')">' + (isSelHidden ? 'Unhide' : '👁 Hide') + '</button>'
           : '';
 
         const poolInfo = (selectedAcct && selectedAcct.pool) ? selectedAcct.pool : (m.pool || null);
@@ -1056,11 +1063,14 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }
 
+        const agoClean = formatAgo(displayUsedAt).replace('Synced ', '');
         const metaLine = !m.hasSynced
           ? 'Waiting for first sync'
           : (isAcctActive
-              ? ('Used ' + formatAgo(displayUsedAt).replace('Synced ', ''))
-              : ('Used ' + formatAgo(displayUsedAt).replace('Synced ', '') + ' · No sync'));
+              ? ('Used ' + agoClean)
+              : (lastUser && lastUser.name
+                  ? ('Last: ' + lastUser.name + ' · ' + agoClean + ' · No sync')
+                  : ('Used ' + agoClean + ' · No sync')));
 
         return '<div class="member-card' + (inHiddenTray ? ' dimmed' : '') + '">' +
           '<div class="card-head">' +
@@ -1072,8 +1082,8 @@ export function handleDashboardHtml(): Response {
                   '<button class="icon-btn" title="Rename card title" onclick="renameCard(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(m.displayName.replace(/'/g, '')) + '\\')">✎</button>' +
                   '<span class="status-dot ' + (isAcctActive ? 'online' : '') + '" title="' + (isAcctActive ? 'Actively used recently' : 'No sync / Inactive') + '"></span>' +
                   emailBadge +
+                  usedByBadge +
                   noSyncBadge +
-                  singleAcctHideBtn +
                 '</div>' +
                 '<div class="sync-meta">' + escapeHtml(metaLine) + '</div>' +
               '</div>' +

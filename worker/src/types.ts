@@ -53,7 +53,15 @@ export interface MemberRow {
   is_hidden?: number;
   last_device_member_id?: string;
   plan_override?: string;
+  used_by_json?: string;
   created_at: number;
+}
+
+export interface UsedBySession {
+  deviceKey: string;
+  userName: string;
+  lastActiveAt: number;
+  isSignedIn: boolean;
 }
 
 export interface MemberAccountRow {

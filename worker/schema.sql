@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS members (
   is_hidden INTEGER NOT NULL DEFAULT 0,
   last_device_member_id TEXT NOT NULL DEFAULT '',
   plan_override TEXT NOT NULL DEFAULT '',
+  used_by_json TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL,
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
 );

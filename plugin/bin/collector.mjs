@@ -140,6 +140,14 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     // ignore
   }
 
+  const fallbackDeviceId =
+    'dev_' +
+    crypto
+      .createHash('sha256')
+      .update(`${os.hostname()}:${os.userInfo().username || 'user'}`)
+      .digest('hex')
+      .slice(0, 12);
+
   return {
     serverUrl: (saved.serverUrl || defaults.serverUrl || '').replace(/\/+$/, ''),
     defaultInviteCode: defaults.defaultInviteCode || '',
@@ -150,6 +158,8 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     dashboardUrl: saved.dashboardUrl || '',
     memberId: saved.memberId || '',
     displayName: saved.displayName || '',
+    userName: saved.userName || saved.displayName || os.userInfo().username || 'Member',
+    deviceId: saved.deviceId || fallbackDeviceId,
     avatarColor: saved.avatarColor || '#8b5cf6',
     memberToken: saved.memberToken || '',
     lastModel: saved.lastModel || '',
@@ -453,7 +463,12 @@ export async function collectAndPushUsage(options = {}) {
         await httpJson(`${cfg.serverUrl}/api/usage/push`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${cfg.memberToken}` },
-          bodyObj: { loggedOut: true, trigger: 'logout' },
+          bodyObj: {
+            loggedOut: true,
+            trigger: 'logout',
+            usedBy: cfg.userName,
+            deviceId: cfg.deviceId,
+          },
         }).catch(() => {});
         writeConfig({ cliAccountMismatch: false }, pluginRoot);
       }
@@ -487,6 +502,8 @@ export async function collectAndPushUsage(options = {}) {
           remainingCredits: local.remainingCredits,
           maskedEmail: effectiveMaskedEmail,
           accountKey: effectiveAccountKey,
+          usedBy: cfg.userName,
+          deviceId: cfg.deviceId,
           trigger,
           groups: local.groups,
         },
@@ -548,7 +565,12 @@ export async function switchCliAccount(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     await httpJson(`${cfg.serverUrl}/api/usage/push`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${cfg.memberToken}` },
-      bodyObj: { loggedOut: true, trigger: 'logout' },
+      bodyObj: {
+        loggedOut: true,
+        trigger: 'logout',
+        usedBy: cfg.userName,
+        deviceId: cfg.deviceId,
+      },
     }).catch(() => {});
   }
 

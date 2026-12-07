@@ -12,6 +12,7 @@ let setupTab = 'join'; // 'join' | 'create'
 let showInviteBox = false;
 let showHiddenCards = false;
 let renamingMemberId = '';
+let editingMyName = false;
 let busy = false;
 let canOpenLinks = false;
 const selectedAcctByMember = {};
@@ -350,16 +351,24 @@ function render() {
       </div>`;
     }
 
+    const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
+    const lastUser = m.lastUser || null;
+    const usedByBadgeHtml =
+      m.userCollision && activeUsers.length >= 2
+        ? `<span class="pill pill-collision" title="Multiple people actively using this account!">👥 Used by ${escapeHtml(activeUsers.join(' & '))}</span>`
+        : isAcctActive && activeUsers.length === 1
+        ? `<span class="pill pill-user">👤 Used by ${escapeHtml(activeUsers[0])}</span>`
+        : '';
+
     const metaLine = !m.hasSynced
       ? 'Waiting for sync'
       : isAcctActive
       ? `Used ${formatAgo(dispUsedAt)}`
+      : lastUser?.name
+      ? `Last: ${lastUser.name} · ${formatAgo(dispUsedAt)} · No sync`
       : `Used ${formatAgo(dispUsedAt)} · No sync`;
 
-    const singleAcctHideBtn =
-      dispAcctKey && !showTabRow
-        ? `<button class="icon-btn" title="${isSelHidden ? 'Unhide account' : 'Hide unused account'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="${escapeHtml(dispAcctKey)}" data-vis-hide="${isSelHidden ? '0' : '1'}">${isSelHidden ? 'Unhide' : '👁 Hide'}</button>`
-        : '';
+    const showEmailPill = dispEmail && dispEmail.toLowerCase() !== String(m.displayName || '').toLowerCase();
 
     const nameRowHtml =
       renamingMemberId === m.id
@@ -368,7 +377,7 @@ function render() {
              <button class="btn btn-primary" style="padding:2px 7px; font-size:10.5px;" data-save-rename="${escapeHtml(m.id)}">Save</button>
              <button class="icon-btn" data-cancel-rename="1">✕</button>
            </div>`
-        : `<div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<button class="icon-btn" title="Rename card title" data-start-rename="${escapeHtml(m.id)}">✎</button><span class="dot ${isAcctActive ? 'online' : ''}"></span>${dispEmail ? `<span class="pill pill-email ${!isAcctActive ? 'inactive' : ''}">${escapeHtml(dispEmail)}</span>` : ''}${m.hasSynced && !isAcctActive ? `<span class="pill pill-nosync">No sync</span>` : ''}${singleAcctHideBtn}</div>`;
+        : `<div class="u-name" style="display:flex; align-items:center; gap:3px; flex-wrap:wrap;"><span>${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}</span><button class="icon-btn" title="Rename account card title" data-start-rename="${escapeHtml(m.id)}">✎</button><span class="dot ${isAcctActive ? 'online' : ''}"></span>${showEmailPill ? `<span class="pill pill-email ${!isAcctActive ? 'inactive' : ''}">${escapeHtml(dispEmail)}</span>` : ''}${usedByBadgeHtml}${m.hasSynced && !isAcctActive ? `<span class="pill pill-nosync">No sync</span>` : ''}</div>`;
 
     return `<div class="card ${inHiddenTray ? 'dimmed' : ''}">
       <div class="card-head">
@@ -430,6 +439,10 @@ function render() {
             currentState.roomData?.poolSummary?.distinctPoolCount
               ? `${currentState.roomData.poolSummary.distinctPoolCount} pool${currentState.roomData.poolSummary.distinctPoolCount === 1 ? '' : 's'} (${currentState.roomData.poolSummary.deduplicatedGemini5hTotalPct}% total 5h)`
               : `${members.length} member${members.length === 1 ? '' : 's'}`
+          } · ${
+            editingMyName
+              ? `<input id="myNameInput" value="${escapeHtml(currentState.myUserName || '')}" maxlength="32" style="width:90px; padding:1px 5px; font-size:11px; border-radius:4px; border:1px solid var(--accent); background:var(--bg); color:var(--text);" /> <button class="icon-btn" data-action="save-my-name">✓</button><button class="icon-btn" data-action="cancel-my-name">✕</button>`
+              : `<span style="cursor:pointer; color:var(--text);" title="Click to edit your personal Used-by name" data-action="edit-my-name">👤 Me: <b>${escapeHtml(currentState.myUserName || 'Member')}</b> ✎</span>`
           }</div>
         </div>
       </div>
@@ -613,6 +626,38 @@ function bindEvents() {
       } else if (act === 'toggle-invite') {
         showInviteBox = !showInviteBox;
         render();
+      } else if (act === 'edit-my-name') {
+        editingMyName = true;
+        render();
+        const inp = document.getElementById('myNameInput');
+        if (inp) {
+          inp.focus();
+          inp.select();
+          inp.onkeydown = (ke) => {
+            if (ke.key === 'Enter') document.querySelector('[data-action="save-my-name"]')?.click();
+            if (ke.key === 'Escape') {
+              editingMyName = false;
+              render();
+            }
+          };
+        }
+      } else if (act === 'cancel-my-name') {
+        editingMyName = false;
+        render();
+      } else if (act === 'save-my-name') {
+        const val = document.getElementById('myNameInput')?.value?.trim() || '';
+        editingMyName = false;
+        if (val) {
+          try {
+            const res = await app.callServerTool({ name: 'app_set_my_name', arguments: { userName: val } });
+            if (res?.structuredContent) {
+              currentState = res.structuredContent;
+              lastStateMs = Date.now();
+              showToast(`Saved: Used by ${val}`);
+            }
+          } catch {}
+        }
+        render();
       } else if (act === 'toggle-hidden-cards') {
         showHiddenCards = !showHiddenCards;
         render();
@@ -746,7 +791,7 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
   // Poll room state every 30s while open
   setInterval(async () => {
-    if (!busy && !renamingMemberId && currentState?.configured) {
+    if (!busy && !renamingMemberId && !editingMyName && currentState?.configured) {
       try {
         const res = await app.callServerTool({ name: 'app_get_state', arguments: {} });
         if (res?.structuredContent) {
@@ -760,7 +805,7 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
   // Live 1s countdown tick
   setInterval(() => {
-    if (!busy && !renamingMemberId && currentState?.configured) {
+    if (!busy && !renamingMemberId && !editingMyName && currentState?.configured) {
       render();
     }
   }, 1000);

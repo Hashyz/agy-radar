@@ -8,6 +8,7 @@ import {
   QuotaGroup,
   RoomRow,
   SnapshotRow,
+  UsedBySession,
 } from './types';
 
 let schemaInitialized = false;
@@ -62,6 +63,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       is_hidden INTEGER NOT NULL DEFAULT 0,
       last_device_member_id TEXT NOT NULL DEFAULT '',
       plan_override TEXT NOT NULL DEFAULT '',
+      used_by_json TEXT NOT NULL DEFAULT '[]',
       created_at INTEGER NOT NULL,
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
     )`,
@@ -116,6 +118,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await db.prepare(`ALTER TABLE members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN last_device_member_id TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN plan_override TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN used_by_json TEXT NOT NULL DEFAULT '[]'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
@@ -385,6 +388,53 @@ function inferLastUsedFromSnapshots(snapshots: SnapshotRow[]): number {
   return lastMovedAt;
 }
 
+function parseUsedBy(raw?: string): UsedBySession[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x) => x && typeof x.userName === 'string' && x.userName.trim())
+      .map((x) => ({
+        deviceKey: String(x.deviceKey || x.userName).slice(0, 40),
+        userName: String(x.userName).trim().slice(0, 40),
+        lastActiveAt: typeof x.lastActiveAt === 'number' ? x.lastActiveAt : 0,
+        isSignedIn: Boolean(x.isSignedIn),
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function upsertUsedBy(
+  existing: UsedBySession[],
+  patch: { deviceKey: string; userName: string; lastActiveAt?: number; isSignedIn: boolean }
+): UsedBySession[] {
+  const list = [...existing];
+  const idx = list.findIndex((s) => s.deviceKey === patch.deviceKey);
+  if (idx >= 0) {
+    const prev = list[idx];
+    list[idx] = {
+      deviceKey: patch.deviceKey,
+      userName: patch.userName || prev.userName,
+      lastActiveAt: patch.lastActiveAt !== undefined ? patch.lastActiveAt : prev.lastActiveAt,
+      isSignedIn: patch.isSignedIn,
+    };
+  } else if (patch.userName) {
+    list.push({
+      deviceKey: patch.deviceKey,
+      userName: patch.userName,
+      lastActiveAt: patch.lastActiveAt || 0,
+      isSignedIn: patch.isSignedIn,
+    });
+  }
+  list.sort((a, b) => {
+    if (a.isSignedIn !== b.isSignedIn) return a.isSignedIn ? -1 : 1;
+    return b.lastActiveAt - a.lastActiveAt;
+  });
+  return list.slice(0, 6);
+}
+
 export async function handleApiRequest(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -531,26 +581,51 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       return jsonResponse({ ok: false, error: 'Room no longer exists.' }, 404);
     }
 
-    if (body.loggedOut === true || body.trigger === 'logout') {
-      const affectedRes = await env.DB.prepare(
-        `SELECT id FROM members WHERE room_id = ? AND (id = ? OR last_device_member_id = ?)`
-      )
-        .bind(room.id, member.id, member.id)
-        .all<{ id: string }>();
-      const affectedIds = (affectedRes.results || []).map((r) => r.id);
-      if (!affectedIds.includes(member.id)) affectedIds.push(member.id);
+    const deviceKey =
+      typeof body.deviceId === 'string' && body.deviceId.trim()
+        ? body.deviceId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36)
+        : member.id;
+    const usedByName =
+      typeof body.usedBy === 'string' && body.usedBy.trim()
+        ? body.usedBy.trim().slice(0, 40)
+        : member.display_name;
 
-      const stmts = [
-        env.DB.prepare(
-          `UPDATE members SET sync_state = 'logged_out' WHERE room_id = ? AND (id = ? OR last_device_member_id = ?)`
-        ).bind(room.id, member.id, member.id),
-        ...affectedIds.map((mid) =>
+    if (body.loggedOut === true || body.trigger === 'logout') {
+      const roomCardsRes = await env.DB.prepare(`SELECT * FROM members WHERE room_id = ?`)
+        .bind(room.id)
+        .all<MemberRow>();
+      const stmts: D1PreparedStatement[] = [];
+      for (const card of roomCardsRes.results || []) {
+        const sessions = parseUsedBy(card.used_by_json);
+        const hadDevice =
+          card.id === member.id ||
+          card.last_device_member_id === member.id ||
+          sessions.some((s) => s.deviceKey === deviceKey);
+        if (!hadDevice) continue;
+        const updatedSessions = sessions.map((s) =>
+          s.deviceKey === deviceKey ? { ...s, isSignedIn: false } : s
+        );
+        const anyoneStillActive = updatedSessions.some(
+          (s) => s.isSignedIn && now - s.lastActiveAt < 20 * 60 * 1000
+        );
+        stmts.push(
           env.DB.prepare(
-            `UPDATE member_accounts SET is_active = 0, sync_state = 'logged_out' WHERE member_id = ?`
-          ).bind(mid)
-        ),
-      ];
-      await env.DB.batch(stmts);
+            `UPDATE members SET sync_state = ?, used_by_json = ? WHERE id = ?`
+          ).bind(
+            anyoneStillActive ? 'active' : 'logged_out',
+            JSON.stringify(updatedSessions),
+            card.id
+          )
+        );
+        if (!anyoneStillActive) {
+          stmts.push(
+            env.DB.prepare(
+              `UPDATE member_accounts SET is_active = 0, sync_state = 'logged_out' WHERE member_id = ?`
+            ).bind(card.id)
+          );
+        }
+      }
+      if (stmts.length > 0) await env.DB.batch(stmts);
       return jsonResponse({
         ok: true,
         loggedOut: true,
@@ -587,25 +662,49 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     let targetMember: MemberRow = member;
     if (rawAccountKey) {
-      // 1. Freeze any other card previously driven by this device if switching to a different Google account
-      const prevDrivenRes = await env.DB.prepare(
-        `SELECT id, active_account_key FROM members
-         WHERE room_id = ? AND (id = ? OR last_device_member_id = ?)`
-      )
-        .bind(room.id, member.id, member.id)
-        .all<{ id: string; active_account_key: string }>();
+      // 1. Mark this device signed-out on any OTHER card in the room if switching Google accounts
+      const allCardsRes = await env.DB.prepare(`SELECT * FROM members WHERE room_id = ?`)
+        .bind(room.id)
+        .all<MemberRow>();
 
       const freezeStmts: D1PreparedStatement[] = [];
-      for (const row of prevDrivenRes.results || []) {
+      for (const row of allCardsRes.results || []) {
         if (row.active_account_key && row.active_account_key !== rawAccountKey) {
+          const rowSessions = parseUsedBy(row.used_by_json);
+          const touched =
+            row.id === member.id ||
+            row.last_device_member_id === member.id ||
+            rowSessions.some((s) => s.deviceKey === deviceKey && s.isSignedIn);
+          if (!touched) continue;
+
+          const nextRowSessions = rowSessions.map((s) =>
+            s.deviceKey === deviceKey ? { ...s, isSignedIn: false } : s
+          );
+          const stillHasOtherActiveUser = nextRowSessions.some(
+            (s) => s.isSignedIn && now - s.lastActiveAt < 20 * 60 * 1000
+          );
+
           freezeStmts.push(
             env.DB.prepare(
-              `UPDATE members SET sync_state = 'inactive', last_device_member_id = '' WHERE id = ?`
-            ).bind(row.id),
-            env.DB.prepare(
-              `UPDATE member_accounts SET is_active = 0, sync_state = 'inactive' WHERE member_id = ?`
-            ).bind(row.id)
+              `UPDATE members
+               SET sync_state = ?,
+                   last_device_member_id = CASE WHEN last_device_member_id = ? THEN '' ELSE last_device_member_id END,
+                   used_by_json = ?
+               WHERE id = ?`
+            ).bind(
+              stillHasOtherActiveUser ? 'active' : 'inactive',
+              member.id,
+              JSON.stringify(nextRowSessions),
+              row.id
+            )
           );
+          if (!stillHasOtherActiveUser) {
+            freezeStmts.push(
+              env.DB.prepare(
+                `UPDATE member_accounts SET is_active = 0, sync_state = 'inactive' WHERE member_id = ?`
+              ).bind(row.id)
+            );
+          }
         }
       }
       if (freezeStmts.length > 0) {
@@ -613,31 +712,30 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       }
 
       // 2. One Card Per Account: route to existing card for this accountKey in the room, or create a new card
-      const existingAcctCard = await env.DB.prepare(
-        `SELECT * FROM members WHERE room_id = ? AND active_account_key = ? ORDER BY created_at ASC LIMIT 1`
-      )
-        .bind(room.id, rawAccountKey)
-        .first<MemberRow>();
+      const existingAcctCard = (allCardsRes.results || []).find(
+        (r) => r.active_account_key === rawAccountKey
+      );
 
       if (existingAcctCard) {
         targetMember = existingAcctCard;
       } else if (!member.active_account_key) {
         targetMember = member;
       } else {
-        // Brand-new Google account never seen in this room -> create its own dedicated card!
+        // Brand-new Google account never seen in this room -> auto-title card by email handle!
         const newCardId = `mem_${randomHex(10)}`;
         const placeholderHash = `acctcard_${newCardId}_${randomHex(8)}`;
         const newColor = pickColor();
         const newMasked = rawMaskedEmail || '';
+        const autoCardTitle = newMasked || member.display_name;
         await env.DB.prepare(
           `INSERT INTO members
-           (id, room_id, display_name, avatar_color, member_token_hash, last_model, masked_email, active_account_key, remaining_credits, quotas_json, last_synced_at, last_used_at, sync_state, is_hidden, last_device_member_id, created_at)
-           VALUES (?, ?, ?, ?, ?, '', ?, ?, 0, '{}', 0, 0, 'active', 0, ?, ?)`
+           (id, room_id, display_name, avatar_color, member_token_hash, last_model, masked_email, active_account_key, remaining_credits, quotas_json, last_synced_at, last_used_at, sync_state, is_hidden, last_device_member_id, used_by_json, created_at)
+           VALUES (?, ?, ?, ?, ?, '', ?, ?, 0, '{}', 0, 0, 'active', 0, ?, '[]', ?)`
         )
           .bind(
             newCardId,
             room.id,
-            member.display_name,
+            autoCardTitle,
             newColor,
             placeholderHash,
             newMasked,
@@ -739,6 +837,18 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     }
 
     const quotasJson = JSON.stringify({ groups: nextGroups });
+    const prevTargetSessions = parseUsedBy(targetMember.used_by_json);
+    const nextTargetSessions = upsertUsedBy(prevTargetSessions, {
+      deviceKey,
+      userName: usedByName,
+      lastActiveAt: actuallyUsed ? now : undefined,
+      isSignedIn: nextSyncState === 'active',
+    });
+    const nextUsedByJson = JSON.stringify(nextTargetSessions);
+
+    // If this was the member's very first account sync ever and card title still equals person's name, auto-title card by email handle
+    const autoInitialTitle =
+      !targetMember.active_account_key && maskedEmail ? maskedEmail : targetMember.display_name;
 
     await env.DB.batch([
       env.DB.prepare(
@@ -746,9 +856,10 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       ).bind(room.id, member.id, targetMember.id),
       env.DB.prepare(
         `UPDATE members
-         SET last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?, last_device_member_id = ?
+         SET display_name = ?, last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?, last_device_member_id = ?, used_by_json = ?
          WHERE id = ?`
       ).bind(
+        autoInitialTitle,
         nextLastModel,
         maskedEmail,
         accountKey,
@@ -758,6 +869,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         nextLastUsedAt,
         nextSyncState,
         member.id,
+        nextUsedByJson,
         targetMember.id
       ),
     ]);
@@ -1081,6 +1193,19 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           ? visibleAccounts.some((a) => a.isActive)
           : memSyncState === 'active' && memLastUsedAt > 0 && now - memLastUsedAt < 15 * 60 * 1000);
 
+      const sessions = parseUsedBy(m.used_by_json);
+      const activeUserSet = new Set<string>();
+      for (const s of sessions) {
+        if (s.isSignedIn && s.lastActiveAt > 0 && now - s.lastActiveAt < 20 * 60 * 1000) {
+          activeUserSet.add(s.userName);
+        }
+      }
+      const activeUsers = Array.from(activeUserSet);
+      const sortedByRecent = [...sessions].sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+      const lastUser = sortedByRecent[0]
+        ? { name: sortedByRecent[0].userName, at: sortedByRecent[0].lastActiveAt || memLastUsedAt }
+        : null;
+
       return {
         id: m.id,
         isSelf: m.id === effectiveSelfMemberId,
@@ -1096,6 +1221,9 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         isHidden: memIsHidden,
         effectiveHidden,
         planOverride: m.plan_override || '',
+        activeUsers,
+        userCollision: activeUsers.length >= 2,
+        lastUser,
         hasSynced: m.last_synced_at > 0,
         isOnline,
         groups: effectiveGroups,

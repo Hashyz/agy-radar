@@ -17135,6 +17135,7 @@ async function buildAppState({ forceSync = false, initialOpen = false } = {}) {
     configured,
     serverUrl: cfg.serverUrl || "",
     defaultInviteCode: cfg.defaultInviteCode || "",
+    myUserName: cfg.userName || cfg.displayName || "Member",
     cliAccountMismatch: Boolean(cfg.cliAccountMismatch),
     mismatchEmail: cfg.mismatchEmail || cfg.maskedEmail || "",
     activeAccountKey: cfg.accountKey || "",
@@ -17440,6 +17441,21 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         _meta: {
           ui: { visibility: ["app"] }
         }
+      },
+      {
+        name: "app_set_my_name",
+        title: "Set My Personal Used-By Name",
+        description: 'Update the personal name shown in "Used by <Name>" when this machine uses any account.',
+        inputSchema: {
+          type: "object",
+          properties: {
+            userName: { type: "string" }
+          },
+          required: ["userName"]
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
       }
     ]
   };
@@ -17507,6 +17523,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           dashboardUrl: data.room.dashboardUrl,
           memberId: data.member.id,
           displayName: data.member.displayName,
+          userName: displayName,
           avatarColor: data.member.avatarColor,
           memberToken: data.member.memberToken,
           lastPushedAt: 0
@@ -17559,6 +17576,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           dashboardUrl: data.room.dashboardUrl,
           memberId: data.member.id,
           displayName: data.member.displayName,
+          userName: displayName,
           avatarColor: data.member.avatarColor,
           memberToken: data.member.memberToken,
           lastPushedAt: 0
@@ -17690,6 +17708,19 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: "Updated plan badge." }],
+      structuredContent: state
+    };
+  }
+  if (name === "app_set_my_name") {
+    const clean = String(args.userName || "").trim().slice(0, 40);
+    if (clean) {
+      writeConfig({ userName: clean, displayName: clean }, pluginRoot);
+      collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {
+      });
+    }
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: `Updated personal name to ${clean}.` }],
       structuredContent: state
     };
   }
