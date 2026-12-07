@@ -12,7 +12,7 @@ export interface PoolEntityInput {
 }
 
 export interface PoolAnalysisEntry {
-  planTier: 'Pro / Ultra' | 'Free' | 'Unknown';
+  planTier: 'Ultra' | 'Pro' | 'Pro / Ultra' | 'Free' | 'Unknown';
   poolId: string; // shared cluster key so callers can deduplicate team capacity
   status: 'shared' | 'independent' | 'idle' | 'single';
   statusLabel: string;
@@ -35,7 +35,15 @@ export function inferPlanTier(groups: QuotaGroup[]): 'Pro / Ultra' | 'Free' | 'U
   if (!groups || groups.length === 0) return 'Unknown';
   for (const g of groups) {
     const gLower = (g.name || '').toLowerCase();
+    const dLower = (g.description || '').toLowerCase();
     if (gLower.includes('claude') || gLower.includes('gpt')) {
+      return 'Pro / Ultra';
+    }
+    if (
+      dLower.includes('gemini 4 carbon') ||
+      dLower.includes('gemini 4 neon') ||
+      dLower.includes('orchestrator')
+    ) {
       return 'Pro / Ultra';
     }
     for (const b of g.buckets || []) {

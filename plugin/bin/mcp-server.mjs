@@ -17424,6 +17424,22 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         _meta: {
           ui: { visibility: ["app"] }
         }
+      },
+      {
+        name: "app_set_plan",
+        title: "Set Card Plan Badge",
+        description: "Set or cycle exact plan badge (Auto, Ultra, Pro, Free) on a card.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            memberId: { type: "string" },
+            planOverride: { type: "string" }
+          },
+          required: ["memberId"]
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
       }
     ]
   };
@@ -17654,6 +17670,26 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: "Renamed card." }],
+      structuredContent: state
+    };
+  }
+  if (name === "app_set_plan") {
+    const cfg = readConfig(pluginRoot);
+    if (cfg.serverUrl && args.memberId) {
+      await httpJson(`${cfg.serverUrl}/api/rooms/plan`, {
+        method: "POST",
+        headers: cfg.memberToken ? { Authorization: `Bearer ${cfg.memberToken}` } : {},
+        bodyObj: {
+          code: cfg.viewToken || cfg.inviteCode || "",
+          memberId: String(args.memberId),
+          planOverride: String(args.planOverride ?? "")
+        }
+      }).catch(() => {
+      });
+    }
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: "Updated plan badge." }],
       structuredContent: state
     };
   }

@@ -321,7 +321,15 @@ function render() {
       .join('');
 
     const poolInfo = selAcct?.pool || m.pool || null;
-    const tierStr = poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
+    const tierStr =
+      m.planOverride ||
+      (poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '');
+    const tierCls =
+      tierStr === 'Ultra'
+        ? 'pill-tier-ultra'
+        : tierStr.includes('Pro')
+        ? 'pill-tier-pro'
+        : 'pill-tier-free';
     let poolBarHtml = '';
     if (m.hasSynced && poolInfo) {
       const cls = poolInfo.status === 'shared' ? 'shared' : poolInfo.status === 'independent' ? '' : 'idle';
@@ -333,7 +341,11 @@ function render() {
           : '';
       poolBarHtml = `<div class="pool-bar ${cls}" title="${escapeHtml(poolInfo.tooltip || '')}">
         <span>${escapeHtml(poolInfo.statusLabel)}</span>
-        ${tierStr ? `<span class="pill">${escapeHtml(tierStr)}</span>` : ''}
+        ${
+          tierStr
+            ? `<span class="pill pill-tier ${tierCls}" title="Click to cycle plan badge (Auto → Ultra → Pro → Free)" data-cycle-plan="${escapeHtml(m.id)}" data-cur-plan="${escapeHtml(m.planOverride || '')}">${escapeHtml(tierStr)} ▾</span>`
+            : ''
+        }
         ${burnHtml}
       </div>`;
     }
@@ -447,6 +459,29 @@ function bindEvents() {
         selectedAcctByMember[memId] = acctKey;
         render();
       }
+    };
+  });
+
+  document.querySelectorAll('[data-cycle-plan]').forEach((el) => {
+    el.onclick = async (ev) => {
+      ev.stopPropagation();
+      const memberId = el.getAttribute('data-cycle-plan') || '';
+      const cur = el.getAttribute('data-cur-plan') || '';
+      const order = ['', 'Ultra', 'Pro', 'Free'];
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      if (!memberId) return;
+      try {
+        const res = await app.callServerTool({
+          name: 'app_set_plan',
+          arguments: { memberId, planOverride: next },
+        });
+        if (res?.structuredContent) {
+          currentState = res.structuredContent;
+          lastStateMs = Date.now();
+          showToast(`Plan badge: ${next || 'Auto'}`);
+          render();
+        }
+      } catch {}
     };
   });
 

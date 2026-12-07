@@ -151,6 +151,9 @@ export function handleDashboardHtml(): Response {
     }
     .hidden-bar-btn:hover { color: var(--text); border-color: var(--accent); }
     .member-card.dimmed { opacity: 0.78; border-style: dashed; }
+    .pill-tier { cursor: pointer; user-select: none; }
+    .pill-tier:hover { filter: brightness(1.18); }
+    .pill-tier-ultra { color: #f0abfc; border-color: rgba(217, 70, 239, 0.5); background: rgba(217, 70, 239, 0.15); }
     .pill-tier-pro { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12); }
     .pill-tier-free { color: #94a3b8; border-color: #334155; background: rgba(51, 65, 85, 0.25); }
     .pool-banner {
@@ -677,6 +680,20 @@ export function handleDashboardHtml(): Response {
       refreshRoom();
     }
 
+    async function cyclePlanBadge(ev, memberId, curOverride) {
+      if (ev) ev.stopPropagation();
+      const order = ['', 'Ultra', 'Pro', 'Free'];
+      const idx = order.indexOf(curOverride || '');
+      const next = order[(idx + 1) % order.length];
+      await fetch('/api/rooms/plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: activeRoomCode, memberId, planOverride: next })
+      });
+      showToast('Plan badge: ' + (next || 'Auto'));
+      refreshRoom();
+    }
+
     function openInviteModal(presetName) {
       if (!roomData) return;
       const origin = window.location.origin;
@@ -1012,9 +1029,10 @@ export function handleDashboardHtml(): Response {
           : '';
 
         const poolInfo = (selectedAcct && selectedAcct.pool) ? selectedAcct.pool : (m.pool || null);
-        const tierLabel = poolInfo && poolInfo.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
+        const tierLabel = m.planOverride || (poolInfo && poolInfo.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '');
+        const tierCls = tierLabel === 'Ultra' ? 'pill-tier-ultra' : (tierLabel.includes('Pro') ? 'pill-tier-pro' : 'pill-tier-free');
         const tierBadge = tierLabel
-          ? '<span class="pill ' + (tierLabel.includes('Pro') ? 'pill-tier-pro' : 'pill-tier-free') + '" title="Inferred from available model entitlements">' + escapeHtml(tierLabel) + '</span>'
+          ? '<span class="pill pill-tier ' + tierCls + '" title="Click to cycle plan badge (Auto → Ultra → Pro → Free)" onclick="cyclePlanBadge(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(m.planOverride || '') + '\\')">' + escapeHtml(tierLabel) + ' ▾</span>'
           : '';
         const modelBadge = displayModel
           ? '<span class="pill pill-model" title="Last model used by this account">✦ ' + escapeHtml(displayModel) + '</span>'

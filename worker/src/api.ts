@@ -61,6 +61,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       sync_state TEXT NOT NULL DEFAULT 'active',
       is_hidden INTEGER NOT NULL DEFAULT 0,
       last_device_member_id TEXT NOT NULL DEFAULT '',
+      plan_override TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
     )`,
@@ -114,6 +115,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await db.prepare(`ALTER TABLE members ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN last_device_member_id TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN plan_override TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
@@ -1085,6 +1087,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         syncState: memSyncState,
         isHidden: memIsHidden,
         effectiveHidden,
+        planOverride: m.plan_override || '',
         hasSynced: m.last_synced_at > 0,
         isOnline,
         groups: effectiveGroups,
@@ -1138,9 +1141,14 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     const poolRes = analyzeRoomPools(poolInputs, snapsRes.results || []);
     const enrichedMembers = members.map((m) => {
+      const validOverride =
+        m.planOverride === 'Ultra' || m.planOverride === 'Pro' || m.planOverride === 'Free'
+          ? m.planOverride
+          : null;
+      const applyOverride = (p: any) => (p && validOverride ? { ...p, planTier: validOverride } : p);
       const enrichedAccounts = (m.accounts || []).map((a) => ({
         ...a,
-        pool: poolRes.byEntityId.get(`${m.id}:${a.accountKey}`) || null,
+        pool: applyOverride(poolRes.byEntityId.get(`${m.id}:${a.accountKey}`) || null),
       }));
       const primaryKey =
         m.accounts && m.accounts.length > 0
@@ -1149,7 +1157,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       return {
         ...m,
         accounts: enrichedAccounts,
-        pool: poolRes.byEntityId.get(primaryKey) || enrichedAccounts[0]?.pool || null,
+        pool: applyOverride(poolRes.byEntityId.get(primaryKey)) || enrichedAccounts[0]?.pool || null,
       };
     });
 
@@ -1469,6 +1477,50 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       .run();
 
     return jsonResponse({ ok: true, memberId: targetMemberId, displayName: nextName });
+  }
+
+  // POST /api/rooms/plan (set exact plan badge override: '' = Auto, 'Ultra', 'Pro', 'Free')
+  if (path === '/api/rooms/plan' && request.method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const rawCode = String(body.code || body.inviteCode || '').trim();
+    const targetMemberId = String(body.memberId || '').trim();
+    const rawPlan = String(body.planOverride ?? '').trim();
+    const allowed = new Set(['', 'Ultra', 'Pro', 'Free']);
+    const nextPlan = allowed.has(rawPlan) ? rawPlan : '';
+    const memberToken = extractBearerToken(request, body);
+
+    if (!targetMemberId) {
+      return jsonResponse({ ok: false, error: 'Missing memberId.' }, 400);
+    }
+
+    let room: RoomRow | null = null;
+    if (memberToken) {
+      const tokenHash = await sha256Hex(memberToken);
+      const caller = await env.DB.prepare(`SELECT * FROM members WHERE member_token_hash = ?`)
+        .bind(tokenHash)
+        .first<MemberRow>();
+      if (caller) {
+        room = await env.DB.prepare(`SELECT * FROM rooms WHERE id = ?`)
+          .bind(caller.room_id)
+          .first<RoomRow>();
+      }
+    }
+    if (!room && rawCode) {
+      room = await env.DB.prepare(
+        `SELECT * FROM rooms WHERE UPPER(invite_code) = ? OR view_token = ?`
+      )
+        .bind(rawCode.toUpperCase(), rawCode)
+        .first<RoomRow>();
+    }
+    if (!room) {
+      return jsonResponse({ ok: false, error: 'Unauthorized or room not found.' }, 404);
+    }
+
+    await env.DB.prepare(`UPDATE members SET plan_override = ? WHERE room_id = ? AND id = ?`)
+      .bind(nextPlan, room.id, targetMemberId)
+      .run();
+
+    return jsonResponse({ ok: true, memberId: targetMemberId, planOverride: nextPlan });
   }
 
   return jsonResponse({ ok: false, error: `Unknown endpoint: ${path}` }, 404);

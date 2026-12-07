@@ -52,6 +52,7 @@ export interface MemberRow {
   sync_state?: string;
   is_hidden?: number;
   last_device_member_id?: string;
+  plan_override?: string;
   created_at: number;
 }
 
