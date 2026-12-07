@@ -14,6 +14,106 @@ try {
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PLUGIN_ROOT = path.resolve(__dirname, '..');
+const CREDITS_CACHE_TTL_MS = 30 * 60 * 1000; // Refresh /credits at most every 30m unless forced
+const LOCK_STALE_MS = 45 * 1000;
+
+function quoteBatchArg(val) {
+  const s = String(val ?? '').replace(/%/g, '%%').replace(/"/g, '\\"');
+  return `"${s}"`;
+}
+
+/**
+ * Runs a CLI binary with zero visible console/terminal window on Windows,
+ * even when the target binary (such as agy.exe) spawns grandchild console
+ * processes (language_server_windows_x64.exe) without HideWindow.
+ *
+ * WScript.Shell.Run(..., 0, True) allocates a real SW_HIDE (0) hidden console
+ * session that all child & grandchild processes inherit invisibly.
+ */
+export async function runSilentCommand(bin, args = [], { timeout = 25000 } = {}) {
+  if (process.platform !== 'win32') {
+    return execFileAsync(bin, args, { timeout, windowsHide: true });
+  }
+
+  const stamp = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tmpDir = os.tmpdir();
+  const outPath = path.join(tmpDir, `agy-radar-out-${stamp}.tmp`);
+  const errPath = path.join(tmpDir, `agy-radar-err-${stamp}.tmp`);
+  const cmdPath = path.join(tmpDir, `agy-radar-cmd-${stamp}.cmd`);
+  const vbsPath = path.join(tmpDir, `agy-radar-vbs-${stamp}.vbs`);
+
+  try {
+    const cmdLine = [quoteBatchArg(bin), ...args.map(quoteBatchArg)].join(' ');
+    const batchContent = [
+      '@echo off',
+      'chcp 65001 >nul 2>&1',
+      `${cmdLine} > ${quoteBatchArg(outPath)} 2> ${quoteBatchArg(errPath)}`,
+      'exit /b %ERRORLEVEL%',
+      '',
+    ].join('\r\n');
+    fs.writeFileSync(cmdPath, batchContent, 'utf8');
+
+    const safeCmdForVbs = cmdPath.replace(/"/g, '""');
+    const vbsContent = [
+      'Set sh = CreateObject("WScript.Shell")',
+      `rc = sh.Run("cmd.exe /d /c """"${safeCmdForVbs}""""", 0, True)`,
+      'WScript.Quit rc',
+      '',
+    ].join('\r\n');
+    fs.writeFileSync(vbsPath, vbsContent, 'utf8');
+
+    try {
+      await execFileAsync('wscript.exe', ['//B', '//NoLogo', vbsPath], {
+        timeout,
+        windowsHide: true,
+      });
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        return execFileAsync(bin, args, { timeout, windowsHide: true });
+      }
+      const stdout = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
+      const stderr = fs.existsSync(errPath) ? fs.readFileSync(errPath, 'utf8') : '';
+      const wrapped = new Error(stderr.trim() || err.message || `Command exited with error`);
+      wrapped.stdout = stdout;
+      wrapped.stderr = stderr;
+      wrapped.code = err.code;
+      throw wrapped;
+    }
+
+    const stdout = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
+    const stderr = fs.existsSync(errPath) ? fs.readFileSync(errPath, 'utf8') : '';
+    return { stdout, stderr };
+  } finally {
+    for (const f of [outPath, errPath, cmdPath, vbsPath]) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch {}
+    }
+  }
+}
+
+function tryAcquireSyncLock() {
+  const lockPath = path.join(os.tmpdir(), 'agy-radar-sync.lock');
+  try {
+    if (fs.existsSync(lockPath)) {
+      const stat = fs.statSync(lockPath);
+      if (Date.now() - stat.mtimeMs < LOCK_STALE_MS) {
+        return null;
+      }
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {}
+    }
+    fs.writeFileSync(lockPath, String(process.pid), { flag: 'wx' });
+    return () => {
+      try {
+        fs.unlinkSync(lockPath);
+      } catch {}
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function getConfigPath() {
   return path.join(os.homedir(), '.gemini', 'config', 'agy-radar-config.json');
@@ -55,6 +155,8 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     lastModel: saved.lastModel || '',
     maskedEmail: saved.maskedEmail || '',
     accountKey: saved.accountKey || '',
+    remainingCredits: typeof saved.remainingCredits === 'number' ? saved.remainingCredits : 0,
+    creditsCheckedAt: saved.creditsCheckedAt || 0,
     lastPushedAt: saved.lastPushedAt || 0,
   };
 }
@@ -96,9 +198,7 @@ export function formatModelName(raw) {
   if (!raw || typeof raw !== 'string') return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  // If already formatted with spaces/capitals, keep as-is
   if (trimmed.includes(' ')) return trimmed;
-  // Convert slug like "gemini-4-carbon-high" -> "Gemini 4 Carbon (High)"
   const parts = trimmed.split('-').filter(Boolean);
   const efforts = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
   let effort = '';
@@ -135,59 +235,90 @@ export function hashAccountKey(rawEmail) {
   return 'acc_' + crypto.createHash('sha256').update(clean).digest('hex').slice(0, 16);
 }
 
-export async function collectLocalUsage() {
-  const agyBin = findAgyBinary();
-
-  // Run sequentially to avoid concurrent agy.exe lock contention on ~/.gemini/antigravity-cli state
-  let usageRes;
+function extractEmailFromLog(logPath) {
+  let detectedEmail = '';
   try {
-    const val = await execFileAsync(agyBin, ['usage', '--json'], {
-      timeout: 25000,
-      windowsHide: true,
-    });
+    if (fs.existsSync(logPath)) {
+      const logText = fs.readFileSync(logPath, 'utf8');
+      fs.unlinkSync(logPath);
+      const m =
+        logText.match(/authenticated successfully as ([^\s,]+)/i) ||
+        logText.match(/applyAuthResult:\s*email=([^\s,]+)/i);
+      if (m && m[1] && m[1].includes('@')) {
+        detectedEmail = m[1].trim();
+      }
+    }
+  } catch {
+    try {
+      if (fs.existsSync(logPath)) fs.unlinkSync(logPath);
+    } catch {}
+  }
+  return detectedEmail;
+}
+
+export async function collectLocalUsage({ includeCredits = false, pluginRoot = DEFAULT_PLUGIN_ROOT } = {}) {
+  const agyBin = findAgyBinary();
+  const cfg = readConfig(pluginRoot);
+
+  // Single fast call gets BOTH model quotas AND authenticated email from --log-file
+  let usageRes;
+  let detectedEmail = '';
+  const usageLogPath = path.join(
+    os.tmpdir(),
+    `agy-radar-usage-${process.pid}-${Date.now()}.log`
+  );
+  try {
+    const val = await runSilentCommand(
+      agyBin,
+      ['--log-file', usageLogPath, 'usage', '--json'],
+      { timeout: 25000 }
+    );
     usageRes = { status: 'fulfilled', value: val };
   } catch (reason) {
     usageRes = { status: 'rejected', reason };
-  }
-
-  let creditsRes;
-  let detectedEmail = '';
-  const tmpLogPath = path.join(
-    os.tmpdir(),
-    `agy-radar-auth-${process.pid}-${Date.now()}.log`
-  );
-  try {
-    const val = await execFileAsync(
-      agyBin,
-      ['--log-file', tmpLogPath, '-p', '/credits', '--output-format', 'json'],
-      {
-        timeout: 20000,
-        windowsHide: true,
-      }
-    );
-    creditsRes = { status: 'fulfilled', value: val };
-  } catch (reason) {
-    creditsRes = { status: 'rejected', reason };
   } finally {
-    try {
-      if (fs.existsSync(tmpLogPath)) {
-        const logText = fs.readFileSync(tmpLogPath, 'utf8');
-        fs.unlinkSync(tmpLogPath);
-        const m =
-          logText.match(/authenticated successfully as ([^\s,]+)/i) ||
-          logText.match(/applyAuthResult:\s*email=([^\s,]+)/i);
-        if (m && m[1] && m[1].includes('@')) {
-          detectedEmail = m[1].trim();
-        }
-      }
-    } catch {
-      try { fs.unlinkSync(tmpLogPath); } catch {}
-    }
+    detectedEmail = extractEmailFromLog(usageLogPath);
   }
 
   // Mask immediately in memory — raw email is NEVER returned or uploaded
-  const maskedEmail = maskEmail(detectedEmail);
-  const accountKey = hashAccountKey(detectedEmail);
+  let maskedEmail = maskEmail(detectedEmail);
+  let accountKey = hashAccountKey(detectedEmail);
+
+  const accountSwitched = Boolean(accountKey && accountKey !== cfg.accountKey);
+  const creditsStale =
+    !cfg.creditsCheckedAt || Date.now() - cfg.creditsCheckedAt > CREDITS_CACHE_TTL_MS;
+  const shouldFetchCredits = includeCredits || accountSwitched || creditsStale;
+
+  let remainingCredits = cfg.remainingCredits || 0;
+  let creditsCheckedAt = cfg.creditsCheckedAt || 0;
+
+  if (shouldFetchCredits) {
+    const creditsLogPath = path.join(
+      os.tmpdir(),
+      `agy-radar-cred-${process.pid}-${Date.now()}.log`
+    );
+    try {
+      const val = await runSilentCommand(
+        agyBin,
+        ['--log-file', creditsLogPath, '-p', '/credits', '--output-format', 'json'],
+        { timeout: 20000 }
+      );
+      const parsed = JSON.parse(val.stdout.trim());
+      const cVal = parsed?.command?.data?.remaining_credits;
+      if (typeof cVal === 'number' && !Number.isNaN(cVal)) {
+        remainingCredits = cVal;
+        creditsCheckedAt = Date.now();
+      }
+    } catch {
+      // ignore optional credits parse error and retain cached value
+    } finally {
+      const fallbackEmail = extractEmailFromLog(creditsLogPath);
+      if (!maskedEmail && fallbackEmail) {
+        maskedEmail = maskEmail(fallbackEmail);
+        accountKey = hashAccountKey(fallbackEmail);
+      }
+    }
+  }
 
   let groups = [];
   let usageError = '';
@@ -215,24 +346,12 @@ export async function collectLocalUsage() {
     usageError = usageRes.reason?.message || 'agy usage command failed';
   }
 
-  let remainingCredits = 0;
-  if (creditsRes.status === 'fulfilled') {
-    try {
-      const parsed = JSON.parse(creditsRes.value.stdout.trim());
-      const val = parsed?.command?.data?.remaining_credits;
-      if (typeof val === 'number' && !Number.isNaN(val)) {
-        remainingCredits = val;
-      }
-    } catch {
-      // ignore optional credits parse error
-    }
-  }
-
   return {
     ok: groups.length > 0,
     error: groups.length > 0 ? '' : usageError,
     groups,
     remainingCredits,
+    creditsCheckedAt,
     maskedEmail,
     accountKey,
     collectedAt: Date.now(),
@@ -247,7 +366,7 @@ export async function httpJson(url, { method = 'GET', headers = {}, bodyObj = un
     if (!reqHeaders['Content-Type']) reqHeaders['Content-Type'] = 'application/json';
   }
 
-  // 1. Try native fetch first (fast path)
+  // 1. Try native fetch first (fast path, 0 child processes)
   try {
     const resp = await fetch(url, {
       method,
@@ -258,7 +377,7 @@ export async function httpJson(url, { method = 'GET', headers = {}, bodyObj = un
     const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
     return { ok: resp.ok, status: resp.status, data };
   } catch {
-    // 2. Fallback to OS curl / curl.exe (handles broken router IPv6, TLS middleboxes, and transient resets)
+    // 2. Fallback to OS curl / curl.exe via silent runner
     const curlBin = process.platform === 'win32' ? 'curl.exe' : 'curl';
     const args = ['-fsSL', '--retry', '2', '--connect-timeout', '10', '-X', method];
     for (const [k, v] of Object.entries(reqHeaders)) {
@@ -272,12 +391,14 @@ export async function httpJson(url, { method = 'GET', headers = {}, bodyObj = un
         args.push('--data-binary', `@${tmpFile}`);
       }
       args.push(url);
-      const { stdout } = await execFileAsync(curlBin, args, { timeout: 25000, windowsHide: true });
+      const { stdout } = await runSilentCommand(curlBin, args, { timeout: 25000 });
       const data = JSON.parse(stdout);
       return { ok: Boolean(data.ok !== false), status: 200, data };
     } finally {
       if (tmpFile) {
-        try { fs.unlinkSync(tmpFile); } catch {}
+        try {
+          fs.unlinkSync(tmpFile);
+        } catch {}
       }
     }
   }
@@ -285,86 +406,103 @@ export async function httpJson(url, { method = 'GET', headers = {}, bodyObj = un
 
 export async function collectAndPushUsage(options = {}) {
   const pluginRoot = options.pluginRoot || DEFAULT_PLUGIN_ROOT;
-  const cfg = readConfig(pluginRoot);
-  const local = await collectLocalUsage();
-
-  const formattedModel = options.lastModel
-    ? formatModelName(options.lastModel)
-    : cfg.lastModel || '';
-
-  if (!cfg.serverUrl || !cfg.memberToken) {
+  const releaseLock = tryAcquireSyncLock();
+  if (!releaseLock && !options.forceLock) {
     return {
       ok: false,
-      notConfigured: true,
-      error: 'Room is not configured yet. Open the Team Usage panel in Antigravity to create or join a room.',
-      local,
+      skippedBusy: true,
+      error: 'Another usage sync is already in progress.',
     };
   }
 
-  if (!local.ok) {
-    return {
-      ok: false,
-      error: local.error || 'Could not read local Antigravity usage.',
-      local,
-    };
-  }
-
-  const effectiveMaskedEmail = local.maskedEmail || cfg.maskedEmail || '';
-  const effectiveAccountKey = local.accountKey || cfg.accountKey || '';
-
-  const trigger = options.trigger === 'prompt' ? 'prompt' : 'poll';
-
-  let pushRes;
   try {
-    pushRes = await httpJson(`${cfg.serverUrl}/api/usage/push`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${cfg.memberToken}` },
-      bodyObj: {
+    const cfg = readConfig(pluginRoot);
+    const local = await collectLocalUsage({
+      includeCredits: Boolean(options.includeCredits),
+      pluginRoot,
+    });
+
+    const formattedModel = options.lastModel
+      ? formatModelName(options.lastModel)
+      : cfg.lastModel || '';
+
+    if (!cfg.serverUrl || !cfg.memberToken) {
+      return {
+        ok: false,
+        notConfigured: true,
+        error: 'Room is not configured yet. Open the Quota Radar panel in Antigravity to create or join a room.',
+        local,
+      };
+    }
+
+    if (!local.ok) {
+      return {
+        ok: false,
+        error: local.error || 'Could not read local Antigravity usage.',
+        local,
+      };
+    }
+
+    const effectiveMaskedEmail = local.maskedEmail || cfg.maskedEmail || '';
+    const effectiveAccountKey = local.accountKey || cfg.accountKey || '';
+    const trigger = options.trigger === 'prompt' ? 'prompt' : 'poll';
+
+    let pushRes;
+    try {
+      pushRes = await httpJson(`${cfg.serverUrl}/api/usage/push`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cfg.memberToken}` },
+        bodyObj: {
+          lastModel: formattedModel,
+          remainingCredits: local.remainingCredits,
+          maskedEmail: effectiveMaskedEmail,
+          accountKey: effectiveAccountKey,
+          trigger,
+          groups: local.groups,
+        },
+      });
+    } catch (err) {
+      return {
+        ok: false,
+        error: err?.message || 'Network request failed',
+        local,
+      };
+    }
+
+    const data = pushRes.data || {};
+    if (!pushRes.ok || !data.ok) {
+      return {
+        ok: false,
+        error: data.error || `Server returned HTTP ${pushRes.status}`,
+        local,
+      };
+    }
+
+    writeConfig(
+      {
         lastModel: formattedModel,
-        remainingCredits: local.remainingCredits,
         maskedEmail: effectiveMaskedEmail,
         accountKey: effectiveAccountKey,
-        trigger,
-        groups: local.groups,
+        remainingCredits: local.remainingCredits,
+        creditsCheckedAt: local.creditsCheckedAt || cfg.creditsCheckedAt || 0,
+        lastPushedAt: Date.now(),
+        roomName: data.room?.name || cfg.roomName,
+        inviteCode: data.room?.inviteCode || cfg.inviteCode,
+        viewToken: data.room?.viewToken || cfg.viewToken,
+        dashboardUrl: data.room?.dashboardUrl || cfg.dashboardUrl,
       },
-    });
-  } catch (err) {
+      pluginRoot
+    );
+
     return {
-      ok: false,
-      error: err?.message || 'Network request failed',
+      ok: true,
+      syncedAt: data.syncedAt,
       local,
+      room: data.room,
     };
+  } finally {
+    if (releaseLock) releaseLock();
   }
-
-  const data = pushRes.data || {};
-  if (!pushRes.ok || !data.ok) {
-    return {
-      ok: false,
-      error: data.error || `Server returned HTTP ${pushRes.status}`,
-      local,
-    };
-  }
-
-  writeConfig(
-    {
-      lastModel: formattedModel,
-      maskedEmail: effectiveMaskedEmail,
-      accountKey: effectiveAccountKey,
-      lastPushedAt: Date.now(),
-      roomName: data.room?.name || cfg.roomName,
-      inviteCode: data.room?.inviteCode || cfg.inviteCode,
-      viewToken: data.room?.viewToken || cfg.viewToken,
-      dashboardUrl: data.room?.dashboardUrl || cfg.dashboardUrl,
-    },
-    pluginRoot
-  );
-
-  return {
-    ok: true,
-    syncedAt: data.syncedAt,
-    local,
-    room: data.room,
-  };
 }
 
 // Direct CLI invocation support (`node collector.mjs --push` or `node collector.mjs --json`)
@@ -378,14 +516,19 @@ if (isMain) {
   const args = new Set(rawArgs);
   const modelArg = rawArgs.find((a) => a.startsWith('--model='))?.slice('--model='.length) || '';
   const triggerArg = rawArgs.find((a) => a.startsWith('--trigger='))?.slice('--trigger='.length) || 'poll';
+  const includeCredits = args.has('--include-credits');
   if (args.has('--push')) {
-    collectAndPushUsage({ lastModel: modelArg || undefined, trigger: triggerArg })
+    collectAndPushUsage({
+      lastModel: modelArg || undefined,
+      trigger: triggerArg,
+      includeCredits,
+    })
       .then((res) => {
         if (res.ok) {
           console.log(`  Synced usage to room "${res.room?.name || ''}" (${res.room?.inviteCode || ''}).`);
         } else if (res.notConfigured) {
-          console.log(`  Local usage ready (${res.local.groups.length} model groups). Join/create a room in Antigravity Team Usage panel to start sharing.`);
-        } else {
+          console.log(`  Local usage ready (${res.local.groups.length} model groups). Join/create a room in Antigravity Quota Radar panel to start sharing.`);
+        } else if (!res.skippedBusy) {
           console.error(`  Sync warning: ${res.error}`);
         }
       })
@@ -393,7 +536,7 @@ if (isMain) {
         console.error(`  Sync error: ${err.message}`);
       });
   } else {
-    collectLocalUsage().then((res) => {
+    collectLocalUsage({ includeCredits }).then((res) => {
       console.log(JSON.stringify(res, null, 2));
     });
   }

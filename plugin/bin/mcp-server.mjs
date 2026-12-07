@@ -17100,15 +17100,15 @@ async function getFastLocalPreview(force = false) {
   }
   return preview;
 }
-async function buildAppState({ forceSync = false } = {}) {
+async function buildAppState({ forceSync = false, initialOpen = false } = {}) {
   let cfg = readConfig(pluginRoot);
   const configured = Boolean(cfg.serverUrl && cfg.memberToken);
   if (configured && forceSync) {
-    await collectAndPushUsage({ pluginRoot }).catch(() => {
+    await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true }).catch(() => {
     });
     cfg = readConfig(pluginRoot);
-  } else if (configured && Date.now() - (cfg.lastPushedAt || 0) > 12e4) {
-    collectAndPushUsage({ pluginRoot }).catch(() => {
+  } else if (configured && initialOpen && Date.now() - (cfg.lastPushedAt || 0) > 5 * 60 * 1e3) {
+    collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {
     });
   }
   let roomData = null;
@@ -17299,7 +17299,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         inputSchema: {
           type: "object",
           properties: {
-            forceSync: { type: "boolean" }
+            forceSync: { type: "boolean" },
+            initialOpen: { type: "boolean" }
           }
         },
         _meta: {
@@ -17374,7 +17375,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const { name, arguments: args = {} } = req.params;
   if (name === "open_quota_radar" || name === "open_team_usage") {
-    const state = await buildAppState({ forceSync: false });
+    const state = await buildAppState({ forceSync: false, initialOpen: true });
     return {
       content: [{ type: "text", text: formatMarkdownSummary(state) }],
       structuredContent: state
@@ -17387,7 +17388,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     };
   }
   if (name === "sync_my_usage") {
-    await collectAndPushUsage({ pluginRoot });
+    await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true });
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: formatMarkdownSummary(state) }],
@@ -17395,7 +17396,10 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     };
   }
   if (name === "app_get_state") {
-    const state = await buildAppState({ forceSync: Boolean(args.forceSync) });
+    const state = await buildAppState({
+      forceSync: Boolean(args.forceSync),
+      initialOpen: Boolean(args.initialOpen)
+    });
     return {
       content: [{ type: "text", text: "ok" }],
       structuredContent: state
@@ -17437,7 +17441,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         },
         pluginRoot
       );
-      await collectAndPushUsage({ pluginRoot });
+      await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true });
       const state = await buildAppState({ forceSync: false });
       return {
         content: [{ type: "text", text: `Created room ${data.room.name} (${data.room.inviteCode}).` }],
@@ -17489,7 +17493,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         },
         pluginRoot
       );
-      await collectAndPushUsage({ pluginRoot });
+      await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true });
       const state = await buildAppState({ forceSync: false });
       return {
         content: [{ type: "text", text: `Joined room ${data.room.name} (${data.room.inviteCode}).` }],
@@ -17554,15 +17558,13 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   const startupTimer = setTimeout(() => {
-    collectAndPushUsage({ pluginRoot }).catch(() => {
-    });
+    const cfg = readConfig(pluginRoot);
+    if (cfg.serverUrl && cfg.memberToken && Date.now() - (cfg.lastPushedAt || 0) > 10 * 60 * 1e3) {
+      collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {
+      });
+    }
   }, 4e3);
   startupTimer.unref();
-  const periodicTimer = setInterval(() => {
-    collectAndPushUsage({ pluginRoot }).catch(() => {
-    });
-  }, 5 * 60 * 1e3);
-  periodicTimer.unref();
 }
 main().catch((err) => {
   console.error("MCP server fatal error:", err);

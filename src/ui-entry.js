@@ -515,7 +515,7 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
   setTimeout(async () => {
     if (!currentState) {
       try {
-        const res = await app.callServerTool({ name: 'app_get_state', arguments: {} });
+        const res = await app.callServerTool({ name: 'app_get_state', arguments: { initialOpen: true } });
         if (res?.structuredContent) {
           currentState = res.structuredContent;
           lastStateMs = Date.now();
