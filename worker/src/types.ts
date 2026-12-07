@@ -51,6 +51,7 @@ export interface MemberRow {
   last_used_at?: number;
   sync_state?: string;
   is_hidden?: number;
+  last_device_member_id?: string;
   created_at: number;
 }
 

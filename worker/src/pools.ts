@@ -12,7 +12,7 @@ export interface PoolEntityInput {
 }
 
 export interface PoolAnalysisEntry {
-  planTier: 'Pro / Ultra' | 'Free / Trial' | 'Unknown';
+  planTier: 'Pro / Ultra' | 'Free' | 'Unknown';
   poolId: string; // shared cluster key so callers can deduplicate team capacity
   status: 'shared' | 'independent' | 'idle' | 'single';
   statusLabel: string;
@@ -31,22 +31,18 @@ export interface RoomPoolSummary {
   byEntityId: Map<string, PoolAnalysisEntry>;
 }
 
-export function inferPlanTier(groups: QuotaGroup[]): 'Pro / Ultra' | 'Free / Trial' | 'Unknown' {
+export function inferPlanTier(groups: QuotaGroup[]): 'Pro / Ultra' | 'Free' | 'Unknown' {
   if (!groups || groups.length === 0) return 'Unknown';
   for (const g of groups) {
     const gLower = (g.name || '').toLowerCase();
-    const dLower = (g.description || '').toLowerCase();
     if (gLower.includes('claude') || gLower.includes('gpt')) {
-      return 'Pro / Ultra';
-    }
-    if (dLower.includes('gemini 4 neon') || dLower.includes('gemini 4 carbon')) {
       return 'Pro / Ultra';
     }
     for (const b of g.buckets || []) {
       if (b.id.startsWith('3p-')) return 'Pro / Ultra';
     }
   }
-  return 'Free / Trial';
+  return 'Free';
 }
 
 function getBucketInfo(groups: QuotaGroup[], targetId: string, winFallback: string) {

@@ -11,6 +11,7 @@ let lastStateMs = 0;
 let setupTab = 'join'; // 'join' | 'create'
 let showInviteBox = false;
 let showHiddenCards = false;
+let renamingMemberId = '';
 let busy = false;
 let canOpenLinks = false;
 const selectedAcctByMember = {};
@@ -348,12 +349,21 @@ function render() {
         ? `<button class="icon-btn" title="${isSelHidden ? 'Unhide account' : 'Hide unused account'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="${escapeHtml(dispAcctKey)}" data-vis-hide="${isSelHidden ? '0' : '1'}">${isSelHidden ? 'Unhide' : '👁 Hide'}</button>`
         : '';
 
+    const nameRowHtml =
+      renamingMemberId === m.id
+        ? `<div class="u-name" style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+             <input id="renameInput" value="${escapeHtml(m.displayName)}" maxlength="40" style="width:115px; padding:2px 6px; font-size:12px; border-radius:5px; border:1px solid var(--accent); background:var(--bg); color:var(--text);" />
+             <button class="btn btn-primary" style="padding:2px 7px; font-size:10.5px;" data-save-rename="${escapeHtml(m.id)}">Save</button>
+             <button class="icon-btn" data-cancel-rename="1">✕</button>
+           </div>`
+        : `<div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<button class="icon-btn" title="Rename card title" data-start-rename="${escapeHtml(m.id)}">✎</button><span class="dot ${isAcctActive ? 'online' : ''}"></span>${dispEmail ? `<span class="pill pill-email ${!isAcctActive ? 'inactive' : ''}">${escapeHtml(dispEmail)}</span>` : ''}${m.hasSynced && !isAcctActive ? `<span class="pill pill-nosync">No sync</span>` : ''}${singleAcctHideBtn}</div>`;
+
     return `<div class="card ${inHiddenTray ? 'dimmed' : ''}">
       <div class="card-head">
         <div class="u-row">
           <div class="avatar" style="background:${escapeHtml(m.avatarColor || '#8b5cf6')}">${escapeHtml(initials(m.displayName))}</div>
           <div style="min-width:0;">
-            <div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<span class="dot ${isAcctActive ? 'online' : ''}"></span>${dispEmail ? `<span class="pill pill-email ${!isAcctActive ? 'inactive' : ''}">${escapeHtml(dispEmail)}</span>` : ''}${m.hasSynced && !isAcctActive ? `<span class="pill pill-nosync">No sync</span>` : ''}${singleAcctHideBtn}</div>
+            ${nameRowHtml}
             <div class="u-meta">${escapeHtml(metaLine)}</div>
           </div>
         </div>
@@ -437,6 +447,58 @@ function bindEvents() {
         selectedAcctByMember[memId] = acctKey;
         render();
       }
+    };
+  });
+
+  document.querySelectorAll('[data-start-rename]').forEach((el) => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      renamingMemberId = el.getAttribute('data-start-rename') || '';
+      render();
+      const inp = document.getElementById('renameInput');
+      if (inp) {
+        inp.focus();
+        inp.select();
+        inp.onkeydown = (ke) => {
+          if (ke.key === 'Enter') {
+            document.querySelector(`[data-save-rename="${renamingMemberId}"]`)?.click();
+          } else if (ke.key === 'Escape') {
+            renamingMemberId = '';
+            render();
+          }
+        };
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-cancel-rename]').forEach((el) => {
+    el.onclick = () => {
+      renamingMemberId = '';
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-save-rename]').forEach((el) => {
+    el.onclick = async () => {
+      const memberId = el.getAttribute('data-save-rename') || '';
+      const displayName = document.getElementById('renameInput')?.value?.trim() || '';
+      renamingMemberId = '';
+      if (!memberId || !displayName) {
+        render();
+        return;
+      }
+      try {
+        const res = await app.callServerTool({
+          name: 'app_rename_member',
+          arguments: { memberId, displayName },
+        });
+        if (res?.structuredContent) {
+          currentState = res.structuredContent;
+          lastStateMs = Date.now();
+          showToast('Card renamed');
+        }
+      } catch {}
+      render();
     };
   });
 
@@ -649,7 +711,7 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
   // Poll room state every 30s while open
   setInterval(async () => {
-    if (!busy && currentState?.configured) {
+    if (!busy && !renamingMemberId && currentState?.configured) {
       try {
         const res = await app.callServerTool({ name: 'app_get_state', arguments: {} });
         if (res?.structuredContent) {
@@ -663,7 +725,7 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
   // Live 1s countdown tick
   setInterval(() => {
-    if (!busy && currentState?.configured) {
+    if (!busy && !renamingMemberId && currentState?.configured) {
       render();
     }
   }, 1000);

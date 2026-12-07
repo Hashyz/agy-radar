@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS members (
   last_used_at INTEGER NOT NULL DEFAULT 0,
   sync_state TEXT NOT NULL DEFAULT 'active',
   is_hidden INTEGER NOT NULL DEFAULT 0,
+  last_device_member_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
 );

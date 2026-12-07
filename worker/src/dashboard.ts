@@ -664,6 +664,19 @@ export function handleDashboardHtml(): Response {
       refreshRoom();
     }
 
+    async function renameCard(ev, memberId, currentName) {
+      if (ev) ev.stopPropagation();
+      const next = prompt('Rename card title:', currentName || '');
+      if (!next || !next.trim() || next.trim() === currentName) return;
+      await fetch('/api/rooms/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: activeRoomCode, memberId, displayName: next.trim() })
+      });
+      showToast('Renamed to ' + next.trim());
+      refreshRoom();
+    }
+
     function openInviteModal(presetName) {
       if (!roomData) return;
       const origin = window.location.origin;
@@ -1038,6 +1051,7 @@ export function handleDashboardHtml(): Response {
               '<div style="min-width:0;">' +
                 '<div class="user-name-row" style="flex-wrap:wrap;">' +
                   '<span class="user-name">' + escapeHtml(m.displayName) + '</span>' +
+                  '<button class="icon-btn" title="Rename card title" onclick="renameCard(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(m.displayName.replace(/'/g, '')) + '\\')">✎</button>' +
                   '<span class="status-dot ' + (isAcctActive ? 'online' : '') + '" title="' + (isAcctActive ? 'Actively used recently' : 'No sync / Inactive') + '"></span>' +
                   emailBadge +
                   noSyncBadge +

@@ -60,6 +60,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       last_used_at INTEGER NOT NULL DEFAULT 0,
       sync_state TEXT NOT NULL DEFAULT 'active',
       is_hidden INTEGER NOT NULL DEFAULT 0,
+      last_device_member_id TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
     )`,
@@ -112,6 +113,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await db.prepare(`ALTER TABLE members ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN last_device_member_id TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
@@ -528,12 +530,25 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     }
 
     if (body.loggedOut === true || body.trigger === 'logout') {
-      await env.DB.batch([
-        env.DB.prepare(`UPDATE members SET sync_state = 'logged_out' WHERE id = ?`).bind(member.id),
+      const affectedRes = await env.DB.prepare(
+        `SELECT id FROM members WHERE room_id = ? AND (id = ? OR last_device_member_id = ?)`
+      )
+        .bind(room.id, member.id, member.id)
+        .all<{ id: string }>();
+      const affectedIds = (affectedRes.results || []).map((r) => r.id);
+      if (!affectedIds.includes(member.id)) affectedIds.push(member.id);
+
+      const stmts = [
         env.DB.prepare(
-          `UPDATE member_accounts SET is_active = 0, sync_state = 'logged_out' WHERE member_id = ?`
-        ).bind(member.id),
-      ]);
+          `UPDATE members SET sync_state = 'logged_out' WHERE room_id = ? AND (id = ? OR last_device_member_id = ?)`
+        ).bind(room.id, member.id, member.id),
+        ...affectedIds.map((mid) =>
+          env.DB.prepare(
+            `UPDATE member_accounts SET is_active = 0, sync_state = 'logged_out' WHERE member_id = ?`
+          ).bind(mid)
+        ),
+      ];
+      await env.DB.batch(stmts);
       return jsonResponse({
         ok: true,
         loggedOut: true,
@@ -560,14 +575,82 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         ? body.accountKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
         : '';
 
-    const maskedEmail = rawMaskedEmail || member.masked_email || '';
-    const accountKey = rawAccountKey || member.active_account_key || '';
+    let targetMember: MemberRow = member;
+    if (rawAccountKey) {
+      // 1. Freeze any other card previously driven by this device if switching to a different Google account
+      const prevDrivenRes = await env.DB.prepare(
+        `SELECT id, active_account_key FROM members
+         WHERE room_id = ? AND (id = ? OR last_device_member_id = ?)`
+      )
+        .bind(room.id, member.id, member.id)
+        .all<{ id: string; active_account_key: string }>();
+
+      const freezeStmts: D1PreparedStatement[] = [];
+      for (const row of prevDrivenRes.results || []) {
+        if (row.active_account_key && row.active_account_key !== rawAccountKey) {
+          freezeStmts.push(
+            env.DB.prepare(
+              `UPDATE members SET sync_state = 'inactive', last_device_member_id = '' WHERE id = ?`
+            ).bind(row.id),
+            env.DB.prepare(
+              `UPDATE member_accounts SET is_active = 0, sync_state = 'inactive' WHERE member_id = ?`
+            ).bind(row.id)
+          );
+        }
+      }
+      if (freezeStmts.length > 0) {
+        await env.DB.batch(freezeStmts);
+      }
+
+      // 2. One Card Per Account: route to existing card for this accountKey in the room, or create a new card
+      const existingAcctCard = await env.DB.prepare(
+        `SELECT * FROM members WHERE room_id = ? AND active_account_key = ? ORDER BY created_at ASC LIMIT 1`
+      )
+        .bind(room.id, rawAccountKey)
+        .first<MemberRow>();
+
+      if (existingAcctCard) {
+        targetMember = existingAcctCard;
+      } else if (!member.active_account_key) {
+        targetMember = member;
+      } else {
+        // Brand-new Google account never seen in this room -> create its own dedicated card!
+        const newCardId = `mem_${randomHex(10)}`;
+        const placeholderHash = `acctcard_${newCardId}_${randomHex(8)}`;
+        const newColor = pickColor();
+        const newMasked = rawMaskedEmail || '';
+        await env.DB.prepare(
+          `INSERT INTO members
+           (id, room_id, display_name, avatar_color, member_token_hash, last_model, masked_email, active_account_key, remaining_credits, quotas_json, last_synced_at, last_used_at, sync_state, is_hidden, last_device_member_id, created_at)
+           VALUES (?, ?, ?, ?, ?, '', ?, ?, 0, '{}', 0, 0, 'active', 0, ?, ?)`
+        )
+          .bind(
+            newCardId,
+            room.id,
+            member.display_name,
+            newColor,
+            placeholderHash,
+            newMasked,
+            rawAccountKey,
+            member.id,
+            now
+          )
+          .run();
+        const created = await env.DB.prepare(`SELECT * FROM members WHERE id = ?`)
+          .bind(newCardId)
+          .first<MemberRow>();
+        if (created) targetMember = created;
+      }
+    }
+
+    const maskedEmail = rawMaskedEmail || targetMember.masked_email || '';
+    const accountKey = rawAccountKey || targetMember.active_account_key || '';
 
     let prevGroups: QuotaGroup[] = [];
     let prevAcct: MemberAccountRow | null = null;
     if (accountKey) {
       prevAcct = await env.DB.prepare(`SELECT * FROM member_accounts WHERE id = ?`)
-        .bind(`${member.id}:${accountKey}`)
+        .bind(`${targetMember.id}:${accountKey}`)
         .first<MemberAccountRow>();
       if (prevAcct?.quotas_json) {
         try {
@@ -575,9 +658,10 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           if (Array.isArray(parsedPrev.groups)) prevGroups = parsedPrev.groups;
         } catch {}
       }
-    } else {
+    }
+    if (prevGroups.length === 0 && targetMember.quotas_json) {
       try {
-        const parsedPrev = JSON.parse(member.quotas_json || '{}');
+        const parsedPrev = JSON.parse(targetMember.quotas_json || '{}');
         if (Array.isArray(parsedPrev.groups)) prevGroups = parsedPrev.groups;
       } catch {}
     }
@@ -591,7 +675,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const remainingCredits =
       typeof body.remainingCredits === 'number' && !isNaN(body.remainingCredits)
         ? Math.max(0, Math.round(body.remainingCredits))
-        : prevAcct?.remaining_credits ?? member.remaining_credits;
+        : prevAcct?.remaining_credits ?? targetMember.remaining_credits;
 
     const quotaMoved = didQuotaBurn(prevGroups, nextGroups);
     const creditsMoved = prevAcct
@@ -600,17 +684,17 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const actuallyUsed = quotaMoved || creditsMoved;
 
     // Backfill historical last_used_at from snapshots if migrating an older account row
-    let fallbackUsedAt = prevAcct?.last_used_at || member.last_used_at || 0;
+    let fallbackUsedAt = prevAcct?.last_used_at || targetMember.last_used_at || 0;
     if (!fallbackUsedAt && prevGroups.length > 0) {
       const histRes = await env.DB.prepare(
         `SELECT * FROM usage_snapshots WHERE member_id = ? ORDER BY recorded_at ASC`
       )
-        .bind(member.id)
+        .bind(targetMember.id)
         .all<SnapshotRow>();
       fallbackUsedAt =
         inferLastUsedFromSnapshots(histRes.results || []) ||
         prevAcct?.last_synced_at ||
-        member.last_synced_at ||
+        targetMember.last_synced_at ||
         now;
     }
 
@@ -618,7 +702,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const cliAccountMismatch = !actuallyUsed && syncTrigger === 'prompt' && prevGroups.length > 0;
 
     const nextLastUsedAt = actuallyUsed ? now : fallbackUsedAt || now;
-    const prevModel = prevAcct?.last_model || member.last_model || '';
+    const prevModel = prevAcct?.last_model || targetMember.last_model || '';
     const nextLastModel = actuallyUsed ? incomingModel || prevModel : prevModel;
 
     let nextSyncState: 'active' | 'inactive' | 'logged_out' = 'active';
@@ -631,7 +715,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       nextSyncState = 'inactive';
       nextIsActive = 0;
     } else {
-      const prevState = prevAcct?.sync_state || member.sync_state || 'active';
+      const prevState = prevAcct?.sync_state || targetMember.sync_state || 'active';
       if (prevState === 'logged_out' || prevState === 'inactive') {
         nextSyncState = 'inactive';
         nextIsActive = 0;
@@ -646,12 +730,15 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     const quotasJson = JSON.stringify({ groups: nextGroups });
 
-    await env.DB.prepare(
-      `UPDATE members
-       SET last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?
-       WHERE id = ?`
-    )
-      .bind(
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE members SET last_device_member_id = '' WHERE room_id = ? AND last_device_member_id = ? AND id != ?`
+      ).bind(room.id, member.id, targetMember.id),
+      env.DB.prepare(
+        `UPDATE members
+         SET last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?, last_device_member_id = ?
+         WHERE id = ?`
+      ).bind(
         nextLastModel,
         maskedEmail,
         accountKey,
@@ -660,14 +747,19 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         now,
         nextLastUsedAt,
         nextSyncState,
-        member.id
-      )
-      .run();
+        member.id,
+        targetMember.id
+      ),
+    ]);
 
     if (accountKey && maskedEmail && nextGroups.length > 0) {
-      const acctRowId = `${member.id}:${accountKey}`;
+      const acctRowId = `${targetMember.id}:${accountKey}`;
       await env.DB.batch([
-        env.DB.prepare(`UPDATE member_accounts SET is_active = 0 WHERE member_id = ?`).bind(member.id),
+        // Strict One Card Per Account: keep only this card's own accountKey row
+        env.DB.prepare(`DELETE FROM member_accounts WHERE member_id = ? AND account_key != ?`).bind(
+          targetMember.id,
+          accountKey
+        ),
         env.DB.prepare(
           `INSERT INTO member_accounts
            (id, member_id, room_id, account_key, masked_email, last_model, remaining_credits, quotas_json, last_synced_at, last_used_at, sync_state, is_active)
@@ -683,7 +775,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
              is_active = excluded.is_active`
         ).bind(
           acctRowId,
-          member.id,
+          targetMember.id,
           room.id,
           accountKey,
           maskedEmail,
@@ -703,7 +795,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const lastSnap = await env.DB.prepare(
       `SELECT * FROM usage_snapshots WHERE member_id = ? ORDER BY recorded_at DESC LIMIT 1`
     )
-      .bind(member.id)
+      .bind(targetMember.id)
       .first<SnapshotRow>();
 
     const changedSignificantly =
@@ -721,7 +813,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
         .bind(
-          member.id,
+          targetMember.id,
           room.id,
           now,
           fracs.gemini5h,
@@ -735,7 +827,16 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     }
 
     if (nextGroups.length > 0) {
-      await evaluatePushAlerts(env, room, member, accountKey, maskedEmail, prevGroups, nextGroups, now);
+      await evaluatePushAlerts(
+        env,
+        room,
+        targetMember,
+        accountKey,
+        maskedEmail,
+        prevGroups,
+        nextGroups,
+        now
+      );
     }
 
     return jsonResponse({
@@ -745,8 +846,8 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       syncState: nextSyncState,
       cliAccountMismatch,
       maskedEmail,
-      memberId: member.id,
-      displayName: member.display_name,
+      memberId: targetMember.id,
+      displayName: targetMember.display_name,
       room: {
         id: room.id,
         name: room.name,
@@ -829,7 +930,13 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       arr.push(s);
     }
 
-    const members = (membersRes.results || []).map((m) => {
+    const allMemberRows = membersRes.results || [];
+    const routedSelfRow = callerMemberId
+      ? allMemberRows.find((r) => r.last_device_member_id === callerMemberId)
+      : undefined;
+    const effectiveSelfMemberId = routedSelfRow ? routedSelfRow.id : callerMemberId;
+
+    const members = allMemberRows.map((m) => {
       let rawGroups: QuotaGroup[] = [];
       try {
         const parsed = JSON.parse(m.quotas_json || '{}');
@@ -966,7 +1073,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
       return {
         id: m.id,
-        isSelf: m.id === callerMemberId,
+        isSelf: m.id === effectiveSelfMemberId,
         displayName: m.display_name,
         avatarColor: m.avatar_color,
         maskedEmail: m.masked_email || (accounts[0]?.maskedEmail ?? ''),
@@ -1320,6 +1427,48 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     }
 
     return jsonResponse({ ok: true, hidden: Boolean(hiddenFlag) });
+  }
+
+  // POST /api/rooms/rename (rename any account card title in the room)
+  if (path === '/api/rooms/rename' && request.method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const rawCode = String(body.code || body.inviteCode || '').trim();
+    const targetMemberId = String(body.memberId || '').trim();
+    const nextName = String(body.displayName || '').trim().slice(0, 40);
+    const memberToken = extractBearerToken(request, body);
+
+    if (!targetMemberId || !nextName) {
+      return jsonResponse({ ok: false, error: 'Missing memberId or displayName.' }, 400);
+    }
+
+    let room: RoomRow | null = null;
+    if (memberToken) {
+      const tokenHash = await sha256Hex(memberToken);
+      const caller = await env.DB.prepare(`SELECT * FROM members WHERE member_token_hash = ?`)
+        .bind(tokenHash)
+        .first<MemberRow>();
+      if (caller) {
+        room = await env.DB.prepare(`SELECT * FROM rooms WHERE id = ?`)
+          .bind(caller.room_id)
+          .first<RoomRow>();
+      }
+    }
+    if (!room && rawCode) {
+      room = await env.DB.prepare(
+        `SELECT * FROM rooms WHERE UPPER(invite_code) = ? OR view_token = ?`
+      )
+        .bind(rawCode.toUpperCase(), rawCode)
+        .first<RoomRow>();
+    }
+    if (!room) {
+      return jsonResponse({ ok: false, error: 'Unauthorized or room not found.' }, 404);
+    }
+
+    await env.DB.prepare(`UPDATE members SET display_name = ? WHERE room_id = ? AND id = ?`)
+      .bind(nextName, room.id, targetMemberId)
+      .run();
+
+    return jsonResponse({ ok: true, memberId: targetMemberId, displayName: nextName });
   }
 
   return jsonResponse({ ok: false, error: `Unknown endpoint: ${path}` }, 404);

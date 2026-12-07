@@ -17408,6 +17408,22 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         _meta: {
           ui: { visibility: ["app"] }
         }
+      },
+      {
+        name: "app_rename_member",
+        title: "Rename Card Title",
+        description: "Rename an account card title in the shared room.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            memberId: { type: "string" },
+            displayName: { type: "string" }
+          },
+          required: ["memberId", "displayName"]
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
       }
     ]
   };
@@ -17618,6 +17634,26 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: "Opened Antigravity CLI login window for new account." }],
+      structuredContent: state
+    };
+  }
+  if (name === "app_rename_member") {
+    const cfg = readConfig(pluginRoot);
+    if (cfg.serverUrl && args.memberId && args.displayName) {
+      await httpJson(`${cfg.serverUrl}/api/rooms/rename`, {
+        method: "POST",
+        headers: cfg.memberToken ? { Authorization: `Bearer ${cfg.memberToken}` } : {},
+        bodyObj: {
+          code: cfg.viewToken || cfg.inviteCode || "",
+          memberId: String(args.memberId),
+          displayName: String(args.displayName).trim()
+        }
+      }).catch(() => {
+      });
+    }
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: "Renamed card." }],
       structuredContent: state
     };
   }

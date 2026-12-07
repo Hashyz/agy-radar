@@ -295,7 +295,9 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
   const accountSwitched = Boolean(accountKey && accountKey !== cfg.accountKey);
   const creditsStale =
     !cfg.creditsCheckedAt || Date.now() - cfg.creditsCheckedAt > CREDITS_CACHE_TTL_MS;
-  const shouldFetchCredits = !sawLoggedOut && (includeCredits || accountSwitched || creditsStale);
+  // Also run /credits if usage log didn't flush email yet so we never misattribute quotas to a previous cached accountKey
+  const missingIdentity = !sawLoggedOut && !accountKey && groups.length > 0;
+  const shouldFetchCredits = !sawLoggedOut && (includeCredits || accountSwitched || creditsStale || missingIdentity);
 
   let remainingCredits = cfg.remainingCredits || 0;
   let creditsCheckedAt = cfg.creditsCheckedAt || 0;
@@ -463,8 +465,16 @@ export async function collectAndPushUsage(options = {}) {
       };
     }
 
-    const effectiveMaskedEmail = local.maskedEmail || cfg.maskedEmail || '';
-    const effectiveAccountKey = local.accountKey || cfg.accountKey || '';
+    // Never fall back to a cached accountKey if CLI identity couldn't be verified — prevents cross-account overwrite
+    const effectiveMaskedEmail = local.accountKey ? local.maskedEmail : '';
+    const effectiveAccountKey = local.accountKey || '';
+    if (!effectiveAccountKey && cfg.accountKey) {
+      return {
+        ok: false,
+        error: 'Could not verify active CLI account identity on this run.',
+        local,
+      };
+    }
     const trigger = options.trigger === 'prompt' ? 'prompt' : 'poll';
 
     let pushRes;
