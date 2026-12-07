@@ -39,5 +39,7 @@ function retireStaleMcpServers() {
 }
 
 copyDirRecursive(srcPluginDir, destPluginDir);
-retireStaleMcpServers();
-console.log(`Installed plugin to: ${destPluginDir} (retired any stale MCP server instances)`);
+if (process.argv.includes('--kill-stale')) {
+  retireStaleMcpServers();
+}
+console.log(`Installed plugin to: ${destPluginDir}`);

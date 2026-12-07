@@ -1,11 +1,31 @@
+import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const pluginDir = path.join(rootDir, 'plugin');
+
+function assertValidModuleSyntax(jsCode, label) {
+  const tmpFile = path.join(
+    os.tmpdir(),
+    `agy-syntax-gate-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.mjs`
+  );
+  fs.writeFileSync(tmpFile, jsCode, 'utf8');
+  try {
+    execFileSync(process.execPath, ['--check', tmpFile], { stdio: 'pipe' });
+  } catch (err) {
+    const stderr = err.stderr ? err.stderr.toString('utf8') : err.message;
+    throw new Error(`[Syntax Gate Failed] ${label} contains invalid JS:\n${stderr}`);
+  } finally {
+    try {
+      fs.unlinkSync(tmpFile);
+    } catch {}
+  }
+}
 
 async function build() {
   console.log('[1/3] Bundling MCP App UI -> plugin/ui/app.html ...');
@@ -20,33 +40,44 @@ async function build() {
   });
 
   const uiJs = uiBundle.outputFiles[0].text;
+  const safeInlineJs = uiJs.replace(/<\/script>/gi, () => '<\\/script>');
   const templateHtml = fs.readFileSync(path.join(rootDir, 'src', 'ui-template.html'), 'utf8');
+  // IMPORTANT: Use function replacer () => ... so minified `$&`, `` $` ``, `$'` patterns in JS are NEVER expanded!
   const finalHtml = templateHtml.replace(
     '<!-- INLINE_BUNDLE_SCRIPT -->',
-    `<script type="module">\n${uiJs.replace(/<\/script>/gi, '<\\/script>')}\n</script>`
+    () => `<script type="module">\n${safeInlineJs}\n</script>`
   );
+
+  // Verify extracted <script type="module"> from final HTML passes `node --check`
+  const extracted = finalHtml.match(/<script type="module">([\s\S]*?)<\/script>/);
+  if (!extracted || !extracted[1]) {
+    throw new Error('[Syntax Gate Failed] Missing <script type="module"> in generated plugin/ui/app.html');
+  }
+  assertValidModuleSyntax(extracted[1], 'plugin/ui/app.html');
 
   fs.mkdirSync(path.join(pluginDir, 'ui'), { recursive: true });
   fs.writeFileSync(path.join(pluginDir, 'ui', 'app.html'), finalHtml, 'utf8');
 
   console.log('[2/3] Bundling self-contained MCP Server -> plugin/bin/mcp-server.mjs ...');
+  const mcpOutPath = path.join(pluginDir, 'bin', 'mcp-server.mjs');
   await esbuild.build({
     entryPoints: [path.join(rootDir, 'src', 'mcp-server-entry.mjs')],
     bundle: true,
     format: 'esm',
     platform: 'node',
     target: ['node20'],
-    outfile: path.join(pluginDir, 'bin', 'mcp-server.mjs'),
+    outfile: mcpOutPath,
     external: ['../plugin/bin/collector.mjs'],
     banner: {
       js: `import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);`,
     },
   });
 
-  // Fix relative import path inside bundled plugin/bin/mcp-server.mjs
-  let mcpCode = fs.readFileSync(path.join(pluginDir, 'bin', 'mcp-server.mjs'), 'utf8');
-  mcpCode = mcpCode.replace(/\.\.\/plugin\/bin\/collector\.mjs/g, './collector.mjs');
-  fs.writeFileSync(path.join(pluginDir, 'bin', 'mcp-server.mjs'), mcpCode, 'utf8');
+  // Fix relative import path inside bundled plugin/bin/mcp-server.mjs using function replacer
+  let mcpCode = fs.readFileSync(mcpOutPath, 'utf8');
+  mcpCode = mcpCode.replace(/\.\.\/plugin\/bin\/collector\.mjs/g, () => './collector.mjs');
+  fs.writeFileSync(mcpOutPath, mcpCode, 'utf8');
+  assertValidModuleSyntax(mcpCode, 'plugin/bin/mcp-server.mjs');
 
   console.log('[3/3] Generating worker/src/generated-plugin-bundle.ts ...');
   const filesToEmbed = [

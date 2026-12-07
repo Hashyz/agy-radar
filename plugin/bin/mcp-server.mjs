@@ -17796,16 +17796,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  const bundleWatchdog = setInterval(() => {
-    if (isBundleOutdatedOnDisk()) {
-      process.exit(0);
-    }
-  }, 6e4);
-  bundleWatchdog.unref();
   const startupTimer = setTimeout(() => {
-    if (isBundleOutdatedOnDisk()) {
-      process.exit(0);
-    }
     const cfg = readConfig(pluginRoot);
     if (cfg.autoSyncEnabled !== false && cfg.serverUrl && cfg.memberToken && Date.now() - (cfg.lastPushedAt || 0) > 10 * 60 * 1e3) {
       collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {

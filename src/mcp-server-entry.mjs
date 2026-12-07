@@ -828,20 +828,9 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
-  // Self-retire watchdog: if plugin bundle on disk is updated while another Antigravity window is open,
-  // exit cleanly so this process never runs stale code in RAM (Antigravity respawns fresh on next tool call).
-  const bundleWatchdog = setInterval(() => {
-    if (isBundleOutdatedOnDisk()) {
-      process.exit(0);
-    }
-  }, 60_000);
-  bundleWatchdog.unref();
-
-  // Quiet one-time startup sync only if autoSyncEnabled and stale (> 10m); no idle 5-minute background timer
+  // Quiet one-time startup sync only if autoSyncEnabled and stale (> 10m);
+  // never exit an active MCP stdio connection (RefreshMcpServers handles clean reloads, and ui/app.html is read fresh from disk on every open).
   const startupTimer = setTimeout(() => {
-    if (isBundleOutdatedOnDisk()) {
-      process.exit(0);
-    }
     const cfg = readConfig(pluginRoot);
     if (
       cfg.autoSyncEnabled !== false &&

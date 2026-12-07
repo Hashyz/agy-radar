@@ -11,7 +11,10 @@ let setupTab = 'join';
 let showInviteBox = false;
 let showHiddenCards = false;
 let sortMode = 'best5h'; // 'best5h' | 'recent'
-let sideChartMode = 'g5'; // 'g5' | 'gw' | 'vel'
+let sideViewMode = 'cards'; // 'cards' | 'analysis'
+let sideAnaRange = '24h'; // '6h' | '24h' | '7d'
+let sideChartMode = 'g5'; // 'g5' | 'gw' | 'vel' | 'users'
+const SIDE_RANGE_MS = { '6h': 6 * 3600000, '24h': 24 * 3600000, '7d': 7 * 86400000 };
 const sideMutedIds = new Set();
 const SIDE_PALETTE = ['#38bdf8', '#10b981', '#f59e0b', '#a78bfa', '#fb7185', '#e4e4e7'];
 let activeSidePlot = null;
@@ -310,7 +313,9 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
     return '';
   }
   const nowT = Date.now();
-  const winFloor = nowT - 86400000;
+  const winMs = sideViewMode === 'analysis' ? (SIDE_RANGE_MS[sideAnaRange] || 86400000) : 86400000;
+  const winFloor = nowT - winMs;
+  const rangeLabel = sideViewMode === 'analysis' ? sideAnaRange : '24h';
   const metricKey = sideChartMode === 'gw' ? 'gw' : 'g5';
   let firstT = Infinity;
 
@@ -545,7 +550,7 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
 
   return `<div class="card spotlight-box">
     <div class="sp-chart-head">
-      <span class="sp-chart-title">${sideChartMode === 'users' ? '24h User Burn' : '24h Telemetry'}</span>
+      <span class="sp-chart-title">${sideChartMode === 'users' ? `${rangeLabel} User Burn` : `${rangeLabel} Telemetry`}</span>
       <div class="seg-group">
         <button class="seg-btn ${sideChartMode === 'g5' ? 'active' : ''}" data-side-cm="g5">5h</button>
         <button class="seg-btn ${sideChartMode === 'gw' ? 'active' : ''}" data-side-cm="gw">Wk</button>
@@ -561,8 +566,190 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
       ${body}
       <g id="spScrubGroup" style="display:none;pointer-events:none;"></g>
     </svg>
-    ${userFooterHtml}
+    ${sideViewMode === 'analysis' ? '' : userFooterHtml}
   </div>`;
+}
+
+function renderSideAnalysisView(visibleMembers, elapsedSec) {
+  const synced = visibleMembers.filter((m) => m.hasSynced);
+  if (synced.length === 0) {
+    return `<div class="card" style="text-align:center;color:var(--fg-subtle);">No synced accounts yet.</div>`;
+  }
+  const nowT = Date.now();
+  const winMs = SIDE_RANGE_MS[sideAnaRange] || 86400000;
+  const floorT = nowT - winMs;
+  const ot = currentState?.roomData?.operatorTelemetry || { operators: [], accounts: [], models: [], roster: [], events: [] };
+  const opNames = ot.operators || [];
+  const acctNames = ot.accounts || [];
+  const modNames = ot.models || [];
+  const roster = ot.roster || [];
+
+  const acctColors = {};
+  synced.forEach((m, idx) => {
+    acctColors[m.displayName] = SIDE_PALETTE[idx % SIDE_PALETTE.length];
+  });
+
+  const byOp = opNames.map((name, idx) => {
+    const r = roster[idx] || {};
+    return {
+      idx,
+      name,
+      isOnline: Boolean(r.isOnline),
+      isLiveNow: Boolean(r.isLiveNow),
+      curAccts: r.currentAccounts || [],
+      lastAcct: r.lastAccount || '',
+      totG5: 0,
+      totGw: 0,
+      bursts: 0,
+      byAcct: {},
+      byMod: {},
+    };
+  });
+
+  const squadHourly = new Array(24).fill(0);
+  let squadTot = 0;
+  let firstEvT = Infinity;
+
+  for (const ev of ot.events || []) {
+    const [t, oIdx, aIdx, mIdx, g5, gw] = ev;
+    if (t < floorT || t > nowT) continue;
+    const op = byOp[oIdx];
+    if (!op) continue;
+    if (t < firstEvT) firstEvT = t;
+    const g5v = Number(g5 || 0);
+    const gwv = Number(gw || 0);
+    op.totGw += gwv;
+    if (g5v > 0) {
+      op.totG5 += g5v;
+      squadTot += g5v;
+      op.bursts += 1;
+      const aName = acctNames[aIdx] || 'Account';
+      const mName = modNames[mIdx] || 'Gemini';
+      op.byAcct[aName] = (op.byAcct[aName] || 0) + g5v;
+      op.byMod[mName] = (op.byMod[mName] || 0) + g5v;
+      squadHourly[new Date(t).getHours()] += g5v;
+    }
+  }
+
+  const ranked = byOp
+    .filter((o) => o.totG5 > 0 || o.isOnline)
+    .sort((a, b) => b.totG5 - a.totG5 || (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0));
+
+  // Smart Next Pool Advisor
+  const cands = synced
+    .map((m) => {
+      const sel = (Array.isArray(m.accounts) && m.accounts[0]) || null;
+      const s = sel?.summary || m.summary || {};
+      const origR = s.gemini5hResetSec || 0;
+      const remR = Math.max(0, origR - elapsedSec);
+      const g5 = getSideLivePct(m, 'g5', elapsedSec) ?? 0;
+      const occOther = Boolean(m.isOnline && m.activeUsers?.length && !m.isSelf);
+      const expiringBonus = !occOther && g5 >= 18 && remR > 0 && remR <= 4500;
+      let score = g5 + (expiringBonus ? 55 : 0) - (occOther ? 32 : 0) - (m.userCollision ? 50 : 0);
+      return { m, name: m.displayName, g5, remR, occOther, expiringBonus, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const best = cands[0];
+  const ps = currentState?.roomData?.poolSummary || {};
+  const poolCount = Math.max(1, ps.distinctPoolCount || synced.length);
+  const activeHrs = Math.max(0.5, Math.min(winMs, nowT - (Number.isFinite(firstEvT) ? firstEvT : nowT - 3600000)) / 3600000);
+  const velHr = squadTot / activeHrs;
+  const rechargeHr = poolCount * 20;
+  const runwayStr = velHr <= rechargeHr * 0.92 ? 'Continuous' : `~${((ps.deduplicatedGemini5hTotalPct || 100) / Math.max(1, velHr - rechargeHr * 0.5)).toFixed(1)}h`;
+
+  const advisorCardHtml = best
+    ? `<div class="card spotlight-box">
+        <div class="sp-adv-kicker">
+          <span>Smart Rotation Advisor</span>
+          <span class="sp-adv-badge ${best.expiringBonus ? 'amber' : ''}">${best.expiringBonus ? 'EXPIRING BONUS' : best.occOther ? 'SHARED' : 'COLLISION-FREE'}</span>
+        </div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;">
+          <span style="font-size:14px;font-weight:600;color:var(--fg);">${escapeHtml(best.name)}</span>
+          <span class="mono" style="font-size:12px;font-weight:600;color:#6ee7b7;">${Math.round(best.g5)}% 5h · ${best.remR > 0 ? formatShortDur(best.remR) : 'Ready'}</span>
+        </div>
+        <div style="margin-top:5px;padding-top:5px;border-top:1px solid var(--border-subtle);display:flex;justify-content:space-between;font-size:10.5px;color:var(--fg-muted);">
+          <span>Runway: <b style="color:var(--fg-secondary);">${escapeHtml(runwayStr)}</b></span>
+          <span class="mono">${velHr.toFixed(1)}%/h vs ${rechargeHr}%/h</span>
+        </div>
+      </div>`
+    : '';
+
+  const maxOp = Math.max(0.1, ...ranked.map((o) => o.totG5));
+  const opRowsHtml = ranked.length
+    ? ranked
+        .map((op) => {
+          const share = squadTot > 0 ? Math.round((op.totG5 / squadTot) * 100) : 0;
+          const entries = Object.entries(op.byAcct).sort((a, b) => b[1] - a[1]);
+          const ratio = op.totG5 / maxOp;
+          const segs = entries.length
+            ? entries
+                .map(([aN, aV], k) => {
+                  const w = (aV / Math.max(0.01, op.totG5)) * (ratio * 100);
+                  const c = acctColors[aN] || SIDE_PALETTE[(op.idx + k) % SIDE_PALETTE.length];
+                  return `<div style="width:${Math.max(2, w).toFixed(1)}%;height:100%;background:${c};" title="${escapeHtml(`${aN}: ${aV.toFixed(1)}%`)}"></div>`;
+                })
+                .join('')
+            : `<div style="width:2%;height:100%;background:#27272a;"></div>`;
+
+          const acctPills = entries
+            .map(([aN, aV], k) => {
+              const c = acctColors[aN] || SIDE_PALETTE[(op.idx + k) % SIDE_PALETTE.length];
+              return `<span class="mono-tag" style="display:inline-flex;align-items:center;gap:4px;"><span style="width:5px;height:5px;border-radius:50%;background:${c};"></span>${escapeHtml(aN)} ${aV.toFixed(0)}%</span>`;
+            })
+            .join('');
+
+          const topMod = Object.entries(op.byMod).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+          const where = op.isOnline && op.curAccts.length ? `on ${op.curAccts.join(', ')}` : op.lastAcct ? `last ${op.lastAcct}` : '';
+
+          return `<div class="sp-op-item">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span style="display:inline-flex;align-items:center;gap:5px;min-width:0;">
+                <span class="dot ${op.isOnline ? 'online' : ''} ${op.isLiveNow ? 'live' : ''}"></span>
+                <b style="font-size:12px;color:var(--fg);">${escapeHtml(op.name)}</b>
+                <span style="font-size:10px;color:var(--fg-subtle);">${escapeHtml(where)}</span>
+              </span>
+              <span class="mono" style="font-size:11px;color:var(--fg-secondary);"><b>${op.totG5.toFixed(1)}%</b> <span style="color:var(--fg-subtle);">(${share}%)</span></span>
+            </div>
+            <div class="sp-op-bar">${segs}</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;">
+              <span style="display:inline-flex;gap:4px;flex-wrap:wrap;">${acctPills || '<span style="font-size:10px;color:var(--fg-subtle);">0% in window</span>'}</span>
+              ${topMod ? `<span class="mono" style="font-size:9.5px;color:var(--fg-subtle);">${escapeHtml(topMod)}</span>` : ''}
+            </div>
+          </div>`;
+        })
+        .join('')
+    : `<div style="font-size:11px;color:var(--fg-subtle);padding:6px 0;">No burn events in ${escapeHtml(sideAnaRange)} window.</div>`;
+
+  const maxHr = Math.max(0.5, ...squadHourly);
+  let peakHr = -1, peakV = 0;
+  squadHourly.forEach((v, h) => { if (v > peakV) { peakV = v; peakHr = h; } });
+  const pad2 = (n) => (n < 10 ? `0${n}` : `${n}`);
+  const hmCells = squadHourly
+    .map((v, hr) => {
+      const bg = v <= 0 ? '#131317' : `rgba(16,185,129,${(0.18 + Math.min(1, v / maxHr) * 0.76).toFixed(2)})`;
+      return `<div class="sp-hm-cell" style="background:${bg};" title="${pad2(hr)}:00 · ${v.toFixed(1)}% burned"></div>`;
+    })
+    .join('');
+
+  return `${advisorCardHtml}
+    <div class="card spotlight-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-size:11.5px;font-weight:600;color:var(--fg);">Operator × Account (${escapeHtml(sideAnaRange)})</span>
+        <span class="mono" style="font-size:10.5px;color:var(--fg-muted);">${squadTot.toFixed(1)}% tot</span>
+      </div>
+      ${opRowsHtml}
+    </div>
+    <div class="card spotlight-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <span style="font-size:11.5px;font-weight:600;color:var(--fg);">24h Activity Rhythm</span>
+        <span class="mono" style="font-size:10px;color:#6ee7b7;">${peakHr >= 0 ? `Peak ${pad2(peakHr)}:00` : 'Idle'}</span>
+      </div>
+      <div class="sp-hm-grid">${hmCells}</div>
+      <div style="display:flex;justify-content:space-between;margin-top:3px;font-family:var(--font-mono);font-size:9px;color:var(--fg-subtle);">
+        <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span>
+      </div>
+    </div>`;
 }
 
 function renderLocalPreviewCard(localPreview) {
@@ -724,29 +911,44 @@ function render() {
   const ps = currentState.roomData?.poolSummary || {};
 
   const miniRibbonHtml =
-    visibleMembers.length >= 2
-      ? `<div class="mini-ribbon spotlight-box">
-          <div class="mini-cell">
-            <div class="mini-kicker">Best 5h Headroom</div>
-            <div class="mini-val-row">
-              <span class="mini-val" id="spBestVal">${bestAvail ? `${Math.round(bestAvail.val * 100)}%` : '—'}</span>
-              <span class="mini-sub" id="spBestSub">${bestAvail ? escapeHtml(bestAvail.name) : ''}</span>
-            </div>
-          </div>
-          <div class="mini-cell">
-            <div class="mini-kicker">Combined 5h</div>
-            <div class="mini-val-row">
-              <span class="mini-val">${ps.distinctPoolCount ? `${ps.deduplicatedGemini5hTotalPct ?? 0}%` : '—'}</span>
-              <span class="mini-sub">${ps.distinctPoolCount || visibleMembers.length} pools</span>
-            </div>
-          </div>
-        </div>
+    visibleMembers.length >= 1
+      ? `${
+          visibleMembers.length >= 2
+            ? `<div class="mini-ribbon spotlight-box">
+                <div class="mini-cell">
+                  <div class="mini-kicker">Best 5h Headroom</div>
+                  <div class="mini-val-row">
+                    <span class="mini-val" id="spBestVal">${bestAvail ? `${Math.round(bestAvail.val * 100)}%` : '—'}</span>
+                    <span class="mini-sub" id="spBestSub">${bestAvail ? escapeHtml(bestAvail.name) : ''}</span>
+                  </div>
+                </div>
+                <div class="mini-cell">
+                  <div class="mini-kicker">Combined 5h</div>
+                  <div class="mini-val-row">
+                    <span class="mini-val">${ps.distinctPoolCount ? `${ps.deduplicatedGemini5hTotalPct ?? 0}%` : '—'}</span>
+                    <span class="mini-sub">${ps.distinctPoolCount || visibleMembers.length} pools</span>
+                  </div>
+                </div>
+              </div>`
+            : ''
+        }
         <div class="bar-row">
-          <span style="font-size:10.5px; color:var(--fg-subtle);">${visibleMembers.length} active cards</span>
           <div class="seg-group">
-            <button class="seg-btn ${sortMode === 'best5h' ? 'active' : ''}" data-sort="best5h">Best 5h</button>
-            <button class="seg-btn ${sortMode === 'recent' ? 'active' : ''}" data-sort="recent">Recent</button>
+            <button class="seg-btn ${sideViewMode === 'cards' ? 'active' : ''}" data-side-view="cards">Cards</button>
+            <button class="seg-btn ${sideViewMode === 'analysis' ? 'active' : ''}" data-side-view="analysis">Analysis</button>
           </div>
+          ${
+            sideViewMode === 'analysis'
+              ? `<div class="seg-group">
+                  <button class="seg-btn ${sideAnaRange === '6h' ? 'active' : ''}" data-side-range="6h">6h</button>
+                  <button class="seg-btn ${sideAnaRange === '24h' ? 'active' : ''}" data-side-range="24h">24h</button>
+                  <button class="seg-btn ${sideAnaRange === '7d' ? 'active' : ''}" data-side-range="7d">7d</button>
+                </div>`
+              : `<div class="seg-group">
+                  <button class="seg-btn ${sortMode === 'best5h' ? 'active' : ''}" data-sort="best5h">Best 5h</button>
+                  <button class="seg-btn ${sortMode === 'recent' ? 'active' : ''}" data-sort="recent">Recent</button>
+                </div>`
+          }
         </div>`
       : '';
 
@@ -967,8 +1169,11 @@ function render() {
     ${mismatchBannerHtml}
     ${inviteDrawer}
     ${miniRibbonHtml}
-    ${cardsHtml || (hiddenMembers.length === 0 ? renderLocalPreviewCard(currentState.localPreview) : '')}
-    ${hiddenSectionHtml}
+    ${
+      sideViewMode === 'analysis'
+        ? renderSideAnalysisView(visibleMembers, elapsedSec)
+        : `${cardsHtml || (hiddenMembers.length === 0 ? renderLocalPreviewCard(currentState.localPreview) : '')}${hiddenSectionHtml}`
+    }
     ${renderSideTelemetryCard(visibleMembers, elapsedSec)}
   `;
   bindEvents();
@@ -1020,6 +1225,23 @@ function bindEvents() {
   document.querySelectorAll('[data-sort]').forEach((btn) => {
     btn.onclick = () => {
       sortMode = btn.getAttribute('data-sort') || 'best5h';
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-side-view]').forEach((btn) => {
+    btn.onclick = () => {
+      const next = btn.getAttribute('data-side-view') || 'cards';
+      sideViewMode = next;
+      if (next === 'analysis' && sideChartMode !== 'users') sideChartMode = 'users';
+      else if (next === 'cards' && sideChartMode === 'users') sideChartMode = 'g5';
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-side-range]').forEach((btn) => {
+    btn.onclick = () => {
+      sideAnaRange = btn.getAttribute('data-side-range') || '24h';
       render();
     };
   });
@@ -1349,6 +1571,7 @@ function applyThemeContext(ctx) {
 app.ontoolinput = () => {};
 app.ontoolresult = (result) => {
   if (result?.structuredContent) {
+    window.__agyAppReady = true;
     currentState = result.structuredContent;
     lastStateMs = Date.now();
     render();
@@ -1356,24 +1579,61 @@ app.ontoolresult = (result) => {
 };
 app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
 
+async function fetchInitialStateWithRetry() {
+  const delays = [120, 750, 1800, 3500];
+  for (let attempt = 0; attempt < delays.length; attempt++) {
+    await new Promise((r) => setTimeout(r, delays[attempt]));
+    if (currentState) return;
+    try {
+      const res = await app.callServerTool({ name: 'app_get_state', arguments: { initialOpen: attempt === 0 } });
+      if (res?.structuredContent) {
+        window.__agyAppReady = true;
+        currentState = res.structuredContent;
+        lastStateMs = Date.now();
+        render();
+        return;
+      }
+    } catch {}
+  }
+  if (!currentState) {
+    const root = document.getElementById('root');
+    if (root) {
+      root.innerHTML = `<div class="card" style="text-align:center; padding:18px;">
+        <div style="font-weight:600; color:var(--fg); margin-bottom:4px;">MCP Server Reconnecting</div>
+        <div style="font-size:11px; color:var(--fg-muted); margin-bottom:10px;">Click Reconnect to load your live squad telemetry.</div>
+        <button class="btn btn-primary" id="btnManualReconnect" style="margin:0 auto;">Reconnect</button>
+      </div>`;
+      const btn = document.getElementById('btnManualReconnect');
+      if (btn) {
+        btn.onclick = async () => {
+          btn.textContent = 'Connecting...';
+          try {
+            const res = await app.callServerTool({ name: 'app_get_state', arguments: { initialOpen: true } });
+            if (res?.structuredContent) {
+              window.__agyAppReady = true;
+              currentState = res.structuredContent;
+              lastStateMs = Date.now();
+              render();
+            } else {
+              btn.textContent = 'Reconnect';
+            }
+          } catch {
+            btn.textContent = 'Reconnect';
+          }
+        };
+      }
+    }
+  }
+}
+
 (async () => {
+  window.__agyAppReady = true;
   await app.connect();
   applyThemeContext(app.getHostContext());
   const caps = app.getHostCapabilities();
   canOpenLinks = Boolean(caps?.openLinks);
 
-  setTimeout(async () => {
-    if (!currentState) {
-      try {
-        const res = await app.callServerTool({ name: 'app_get_state', arguments: { initialOpen: true } });
-        if (res?.structuredContent) {
-          currentState = res.structuredContent;
-          lastStateMs = Date.now();
-          render();
-        }
-      } catch {}
-    }
-  }, 500);
+  fetchInitialStateWithRetry();
 
   setInterval(async () => {
     if (!busy && !openMenuMemberId && !renamingMemberId && !editingMyName && currentState?.configured) {
