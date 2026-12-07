@@ -115,17 +115,17 @@
 
     <!-- Spec Pills Row -->
     <g transform="translate(220, 156)">
-      <rect x="0" y="0" width="96" height="24" rx="5" fill="#111115" stroke="#24242C"/>
+      <rect x="0" y="0" width="94" height="24" rx="5" fill="#111115" stroke="#24242C"/>
       <circle cx="11" cy="12" r="2.5" fill="#10B981"/>
       <text x="20" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">0 TOKENS</text>
 
-      <rect x="106" y="0" width="144" height="24" rx="5" fill="#111115" stroke="#24242C"/>
-      <circle cx="117" cy="12" r="2.5" fill="#38BDF8"/>
-      <text x="126" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">$0/MO WORKERS D1</text>
+      <rect x="102" y="0" width="188" height="24" rx="5" fill="#111115" stroke="#24242C"/>
+      <circle cx="113" cy="12" r="2.5" fill="#38BDF8"/>
+      <text x="122" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">VERCEL + WORKERS D1</text>
 
-      <rect x="260" y="0" width="152" height="24" rx="5" fill="#111115" stroke="#24242C"/>
-      <circle cx="271" cy="12" r="2.5" fill="#FAFAFA"/>
-      <text x="280" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">WEB + IDE PLUGIN</text>
+      <rect x="298" y="0" width="146" height="24" rx="5" fill="#111115" stroke="#24242C"/>
+      <circle cx="309" cy="12" r="2.5" fill="#FAFAFA"/>
+      <text x="318" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">WEB + IDE PLUGIN</text>
     </g>
   </g>
 </svg>

@@ -11,7 +11,7 @@
     "type": "git",
     "url": "https://github.com/Hashyz/agy-radar.git"
   },
-  "homepage": "https://github.com/Hashyz/agy-radar",
+  "homepage": "https://agy-radar.vercel.app",
   "keywords": [
     "antigravity",
     "google-antigravity",
@@ -19,6 +19,7 @@
     "mcp",
     "mcp-apps",
     "cloudflare-workers",
+    "vercel",
     "d1",
     "quota",
     "usage-monitor"
@@ -27,6 +28,7 @@
     "build:plugin": "node scripts/build-plugin.mjs",
     "install:local": "node scripts/install-local-plugin.mjs",
     "deploy": "node scripts/deploy-cloudflare.mjs",
+    "deploy:vercel": "node scripts/deploy-vercel-gateway.mjs",
     "typecheck": "node worker/node_modules/typescript/bin/tsc -p worker/tsconfig.json --noEmit"
   },
   "devDependencies": {

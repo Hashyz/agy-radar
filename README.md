@@ -4,11 +4,19 @@
   <img src="assets/banner.svg" width="100%" alt="agy-radar — Antigravity Quota Radar" />
 </p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-18181b?style=flat-square&labelColor=09090b&color=38bdf8)](LICENSE)
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-18181b?style=flat-square&logo=cloudflare&logoColor=f38020&labelColor=09090b&color=f38020)](https://workers.cloudflare.com/)
-[![Zero Tokens](https://img.shields.io/badge/Token%20Cost-0%20Tokens-18181b?style=flat-square&labelColor=09090b&color=10b981)](#how-it-works-0-tokens--strict-privacy)
+<p>
+  <a href="https://agy-radar.vercel.app"><img src="https://img.shields.io/badge/Live%20App-agy--radar.vercel.app-18181b?style=flat-square&logo=vercel&logoColor=white&labelColor=09090b&color=10b981" alt="Live App: agy-radar.vercel.app" /></a>
+  <a href="https://vercel.com/"><img src="https://img.shields.io/badge/Edge%20Gateway-Vercel-18181b?style=flat-square&logo=vercel&logoColor=white&labelColor=09090b&color=fafafa" alt="Vercel Edge" /></a>
+  <a href="https://workers.cloudflare.com/"><img src="https://img.shields.io/badge/Backend-Workers%20%2B%20D1-18181b?style=flat-square&logo=cloudflare&logoColor=f38020&labelColor=09090b&color=f38020" alt="Cloudflare Workers + D1" /></a>
+  <a href="#how-it-works-0-tokens--strict-privacy"><img src="https://img.shields.io/badge/Token%20Cost-0%20Tokens-18181b?style=flat-square&labelColor=09090b&color=38bdf8" alt="0 Tokens" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-18181b?style=flat-square&labelColor=09090b&color=a1a1aa" alt="MIT License" /></a>
+</p>
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Hashyz/agy-radar/tree/main/worker)
+<p>
+  <a href="https://agy-radar.vercel.app"><img src="assets/btn-open-live.svg" height="32" alt="Open Live App (agy-radar.vercel.app)" /></a>&nbsp;&nbsp;
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/Hashyz/agy-radar/tree/main/worker"><img src="https://deploy.workers.cloudflare.com/button" height="32" alt="Deploy to Cloudflare" /></a>&nbsp;&nbsp;
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FHashyz%2Fagy-radar%2Ftree%2Fmain%2Fgateway&env=UPSTREAM_WORKER_URL&envDescription=Your%20Cloudflare%20Worker%20URL%20(e.g.%20https%3A%2F%2Fagy-radar.you.workers.dev)&project-name=agy-radar"><img src="https://vercel.com/button" height="32" alt="Deploy with Vercel" /></a>
+</p>
 
 </div>
 
@@ -43,31 +51,55 @@ flowchart LR
         Pane <--> MCP
     end
 
-    subgraph CF["Your Cloudflare Free Tier ($0/mo)"]
+    subgraph Edge["Free Serverless Edge ($0/mo)"]
+        Vercel["Vercel Edge Gateway (*.vercel.app)"]
         Worker["agy-radar Worker (API + Web UI + Installer)"]
         D1[("Cloudflare D1 SQLite")]
         Cron["5m Cron Reset Detector"]
+        Vercel <--> Worker
         Worker <--> D1
         Cron --> Worker
     end
 
-    CLI -- "HTTPS Push (SHA-256 Member Token)" --> Worker
-    MCP -- "HTTPS Pull (Invite Code)" --> Worker
+    CLI -- "HTTPS Push (SHA-256 Member Token)" --> Vercel
+    MCP -- "HTTPS Pull (Room Token)" --> Vercel
 ```
 
 - **Zero Token Cost**: Queries Antigravity's official local CLI (`agy usage --json` and `agy -p "/credits" --output-format json`), which reads quota metadata directly with `total_tokens: 0`.
-- **Strict Privacy by Design**: Only transmits your chosen `displayName`, quota percentages, `reset_time` timestamps, remaining AI credits, and active `modelName`. **Prompts (`lastUserInput`), conversation IDs, transcripts, and workspace file paths are never read or sent.**
+- **Strict Privacy by Design**: Only transmits your chosen `displayName`, masked email handle (`abcde***`), quota percentages, `reset_time` timestamps, remaining AI credits, and active `modelName`. **Prompts (`lastUserInput`), conversation IDs, transcripts, raw emails, and workspace file paths are never read or sent.**
 
 ---
 
-## Quickstart: Deploy Your Own Server (`$0/mo`)
+## Quickstart
 
-### Option A — 1-Click Deploy Button
+### Option 1 — Instant Hosted App (`agy-radar.vercel.app`, 0 Deploy Needed)
 
-Click the **Deploy to Cloudflare** button at the top of this README (pointing at `worker/`). Wrangler 4 automatically provisions your `agy-radar-db` D1 database, and `agy-radar` auto-initializes all SQLite tables on first request!
+You don't need to deploy anything to use `agy-radar` with your team — each squad room is isolated by an unguessable room view token (`agyv_...`) and per-member SHA-256 bearer tokens:
 
-### Option B — 1-Command CLI Deploy (Auto-Configures Your Local Plugin Too)
+1. Open **[https://agy-radar.vercel.app](https://agy-radar.vercel.app)** and click **Create Room** to get your private dashboard link and invite code (`AGY-XXXXXX`).
+2. Click **`+ Invite`** in the top-right corner and run the generated 1-line installer on your machine and your friends' machines:
 
+**Windows (PowerShell):**
+```powershell
+curl.exe -fsSL "https://agy-radar.vercel.app/install.ps1?invite=AGY-XXXXXX" | Out-String | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -fsSL "https://agy-radar.vercel.app/install.sh?invite=AGY-XXXXXX" | sh
+```
+
+That single command installs the `agy-radar` plugin into `~/.gemini/config/plugins/agy-radar` (auto-bootstrapping portable Node.js & `agy` CLI on Windows if missing), joins your room, and syncs live quota immediately.
+
+---
+
+### Option 2 — Self-Host Your Own (`$0/mo` Cloudflare + Vercel `.vercel.app`)
+
+#### 1-Click Buttons
+1. Click **Deploy to Cloudflare** at the top of this README (`worker/`) — Wrangler 4 automatically provisions your free `agy-radar-db` D1 SQLite database.
+2. *(Recommended for `.vercel.app` domain & ISP-unblocked Anycast routing)* Click **Deploy with Vercel** at the top of this README (`gateway/`) and paste your `https://agy-radar.<you>.workers.dev` URL into `UPSTREAM_WORKER_URL`. Your dashboard, API, and 1-line `/install.ps1` & `/install.sh` installers will now run natively on `https://<your-project>.vercel.app`!
+
+#### Or 1-Command CLI Deploy
 Prerequisites: [Node.js 20+](https://nodejs.org/) and the [Antigravity CLI (`agy`)](https://antigravity.google/docs/install) signed in on your machine.
 
 ```bash
@@ -76,39 +108,10 @@ cd agy-radar
 npm install
 cd worker && npm install && cd ..
 npm run deploy
+
+# Optional: also publish your own *.vercel.app Edge Gateway
+npm run deploy:vercel -- https://agy-radar.<your-subdomain>.workers.dev
 ```
-
-`npm run deploy` will:
-1. Bundle the self-contained Antigravity plugin & MCP App UI,
-2. Authenticate Wrangler via browser OAuth (if needed) and provision your Cloudflare D1 database (`agy-radar-db`),
-3. Deploy your `https://agy-radar.<your-subdomain>.workers.dev` server,
-4. Create your first room (`Antigravity Squad`), install `~/.gemini/config/plugins/agy-radar` locally, sync your live quota, and print your **1-line friend invite commands**!
-
----
-
-## Inviting Friends (1-Line Install)
-
-Open your live Web Dashboard, click **`+ Invite Friend / Plugin`**, and send your friend the command for their OS:
-
-**Windows (PowerShell):**
-```powershell
-curl.exe -fsSL "https://agy-radar.<your-domain>/install.ps1?invite=AGY-XXXXXX" | Out-String | iex
-```
-
-**macOS / Linux:**
-```bash
-curl -fsSL "https://agy-radar.<your-subdomain>.workers.dev/install.sh?invite=AGY-XXXXXX" | sh
-```
-
-That single line installs the `agy-radar` plugin into `~/.gemini/config/plugins/agy-radar` (zero `npm install` needed on friends' machines), joins your room with a unique per-member token, and syncs their initial usage immediately.
-
----
-
-## Optional: Unblocked Vercel Edge Gateway (`gateway/`)
-
-If your ISP blocks Cloudflare's free `*.workers.dev` IP range (`104.21.x.x` / `172.67.x.x`), deploy the included zero-cost **Vercel Edge Gateway** (`gateway/`) in front of your Worker. It serves your dashboard, API, and 1-line installers from Vercel's AWS Anycast IP while keeping your Cloudflare D1 database and Cron triggers intact:
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FHashyz%2Fagy-radar%2Ftree%2Fmain%2Fgateway&env=UPSTREAM_WORKER_URL&envDescription=Your%20Cloudflare%20Worker%20URL%20(e.g.%20https%3A%2F%2Fagy-radar.you.workers.dev)&project-name=agy-radar)
 
 ---
 
@@ -124,24 +127,27 @@ Click **`⚙ Alerts & Settings`** on your Web Dashboard to configure:
 
 ```text
 agy-radar/
+├── assets/                         # Vector brand kit (banner.svg & live CTA button)
+├── gateway/                        # Zero-cost Vercel Edge Gateway (*.vercel.app Anycast proxy)
 ├── worker/                         # Cloudflare Worker + D1 + Web Dashboard
 │   ├── wrangler.toml               # Worker config, Cron trigger, auto-provisioned D1 binding
 │   ├── schema.sql                  # D1 SQLite schema (rooms, members, usage_snapshots, alert_events)
 │   └── src/
-│       ├── index.ts                # Worker entrypoint & Cron handler
-│       ├── api.ts                  # Room/member REST API, offline reset math & burn-rate engine
-│       ├── alerts.ts               # Deduplicated Discord & Telegram webhook dispatcher
-│       ├── dashboard.ts            # Responsive dark-mode Web Dashboard
+│       ├── index.ts                # Worker entrypoint, /favicon.svg & Cron handler
+│       ├── api.ts                  # Room/member REST API, pool fingerprinting & rate-limit guard
+│       ├── alerts.ts               # Deduplicated Discord/Telegram alerts & 7d empty-room cleanup
+│       ├── dashboard.ts            # Geist/Linear dark Web Dashboard & 3-mode Observability Plots
 │       └── installer.ts            # Dynamic /install.ps1, /install.sh & /plugin-bundle.json
 ├── plugin/                         # Antigravity Plugin ("agy-radar")
-│   ├── plugin.json                 # Plugin manifest
+│   ├── plugin.json                 # Plugin manifest & SVG logo
+│   ├── default-server.json         # Pre-filled https://agy-radar.vercel.app public server
 │   ├── mcp_config.json             # Launches Node MCP server
-│   ├── hooks.json                  # Post-turn Stop hook for instant 0-token sync
-│   ├── skills/quota-radar/SKILL.md # Agent skill for checking friends' usage in chat
+│   ├── hooks.json                  # Silent post-turn Stop hook (60s cooldown)
+│   ├── skills/quota-radar/SKILL.md # Agent skill for checking squad usage in chat
 │   ├── ui/app.html                 # Bundled single-file MCP App UI
-│   └── bin/                        # Self-contained collector, Stop hook & MCP stdio server
+│   └── bin/                        # Self-contained collector, silent Stop hook & MCP stdio server
 ├── src/                            # Unbundled MCP server & @modelcontextprotocol/ext-apps UI source
-└── scripts/                        # Build, local plugin installer, and 1-command Cloudflare deployer
+└── scripts/                        # Build, local installer, Cloudflare & Vercel deployers
 ```
 
 ---

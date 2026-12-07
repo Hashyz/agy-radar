@@ -57,7 +57,7 @@ export default {
     }
 
     if (path === '/' || path === '/index.html') {
-      return handleDashboardHtml();
+      return handleDashboardHtml(url);
     }
 
     return new Response('Not Found', { status: 404 });

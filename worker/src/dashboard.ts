@@ -1,10 +1,22 @@
-export function handleDashboardHtml(): Response {
+export function handleDashboardHtml(url?: URL): Response {
+  const origin = url ? url.origin : 'https://agy-radar.vercel.app';
   const html = `<!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quota Radar — Antigravity Telemetry</title>
+  <meta name="description" content="Zero-cost, zero-token shared Antigravity model quota, 5h & Weekly reset forecasts, and multi-operator squad telemetry." />
+  <meta name="theme-color" content="#09090b" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Antigravity Quota Radar" />
+  <meta property="og:title" content="Antigravity Quota Radar (agy-radar)" />
+  <meta property="og:description" content="Real-time 5h & Weekly model headroom, reset forecasts, and zero-token squad telemetry for Google Antigravity." />
+  <meta property="og:url" content="${origin}/" />
+  <meta property="og:image" content="${origin}/logo.svg" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Antigravity Quota Radar (agy-radar)" />
+  <meta name="twitter:description" content="Real-time 5h & Weekly model headroom, reset forecasts, and zero-token squad telemetry for Google Antigravity." />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

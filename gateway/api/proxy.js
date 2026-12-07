@@ -33,6 +33,12 @@ export default async function handler(req) {
     const val = req.headers.get(h);
     if (val) headers.set(h, val);
   }
+  const fwdIp = (req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || '')
+    .split(',')[0]
+    .trim();
+  if (fwdIp) {
+    headers.set('X-Radar-Client-Ip', fwdIp);
+  }
   headers.set('X-Radar-Public-Origin', publicOrigin);
 
   const init = {

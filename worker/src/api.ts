@@ -453,6 +453,41 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
   // POST /api/rooms/create
   if (path === '/api/rooms/create' && request.method === 'POST') {
+    // Public Hosted Instance Anti-Spam Guard (privacy-safe hashed fingerprint + global burst cap)
+    const tenMinAgo = now - 10 * 60 * 1000;
+    const globalBurst = await env.DB.prepare(
+      `SELECT COUNT(*) as cnt FROM rooms WHERE created_at > ?`
+    )
+      .bind(tenMinAgo)
+      .first<{ cnt: number }>();
+    if ((globalBurst?.cnt ?? 0) >= 100) {
+      return jsonResponse(
+        { ok: false, error: 'Too many rooms created recently. Please wait a few minutes and try again.' },
+        429
+      );
+    }
+
+    const rawClientIp = (
+      request.headers.get('X-Radar-Client-Ip') ||
+      request.headers.get('CF-Connecting-IP') ||
+      'anon'
+    )
+      .split(',')[0]
+      .trim();
+    const rawUa = (request.headers.get('User-Agent') || '').slice(0, 120);
+    const clientFp = (await sha256Hex(`rl_v1:${rawClientIp}:${rawUa}`)).slice(0, 20);
+    const clientBurst = await env.DB.prepare(
+      `SELECT COUNT(*) as cnt FROM alert_events WHERE dedup_key LIKE ? AND created_at > ?`
+    )
+      .bind(`rl_room:${clientFp}:%`, tenMinAgo)
+      .first<{ cnt: number }>();
+    if ((clientBurst?.cnt ?? 0) >= 8) {
+      return jsonResponse(
+        { ok: false, error: 'Rate limit reached (max 8 new rooms per 10 minutes). Reuse an existing room or wait briefly.' },
+        429
+      );
+    }
+
     const body: any = await request.json().catch(() => ({}));
     const roomName = String(body.roomName || 'Antigravity Squad').trim().slice(0, 60) || 'Antigravity Squad';
     const displayName = String(body.displayName || 'Captain').trim().slice(0, 40) || 'Captain';
@@ -466,6 +501,9 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const memberTokenHash = await sha256Hex(memberToken);
 
     await env.DB.batch([
+      env.DB.prepare(
+        `INSERT OR IGNORE INTO alert_events (dedup_key, room_id, created_at) VALUES (?, ?, ?)`
+      ).bind(`rl_room:${clientFp}:${roomId}`, roomId, now),
       env.DB.prepare(
         `INSERT INTO rooms (id, name, invite_code, view_token, created_at) VALUES (?, ?, ?, ?, ?)`
       ).bind(roomId, roomName, inviteCode, viewToken, now),

@@ -237,12 +237,28 @@ export async function runScheduledResetChecks(env: Env): Promise<number> {
     }
   }
 
+  // Purge transient rate-limit keys (> 1h) and alert dedup keys (> 14d)
+  await env.DB.prepare(`DELETE FROM alert_events WHERE dedup_key LIKE 'rl_room:%' AND created_at < ?`)
+    .bind(now - 3600 * 1000)
+    .run();
   await env.DB.prepare('DELETE FROM alert_events WHERE created_at < ?')
     .bind(now - 14 * 86400 * 1000)
     .run();
   await env.DB.prepare('DELETE FROM usage_snapshots WHERE recorded_at < ?')
     .bind(now - 14 * 86400 * 1000)
     .run();
+
+  // Auto-prune abandoned empty rooms (> 7 days old where 0 members have ever synced a quota reading)
+  await env.DB.prepare(
+    `DELETE FROM rooms
+     WHERE created_at < ?
+       AND id NOT IN (SELECT DISTINCT room_id FROM members WHERE last_synced_at > 0)`
+  )
+    .bind(now - 7 * 86400 * 1000)
+    .run();
+  await env.DB.prepare(
+    `DELETE FROM members WHERE last_synced_at = 0 AND room_id NOT IN (SELECT id FROM rooms)`
+  ).run();
 
   return alertsSent;
 }
