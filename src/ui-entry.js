@@ -328,6 +328,12 @@ function render() {
       ? selAcct.lastUsedAt || selAcct.lastSyncedAt || m.lastUsedAt || m.lastSyncedAt
       : m.lastUsedAt || m.lastSyncedAt;
     const isAcctActive = selAcct ? Boolean(selAcct.isActive) : Boolean(m.isOnline);
+    const isAcctLiveNow = selAcct ? Boolean(selAcct.isLiveNow) : Boolean(m.isLiveNow);
+    const isAcctNoSync = selAcct
+      ? selAcct.isNoSync !== undefined
+        ? Boolean(selAcct.isNoSync)
+        : selAcct.syncState !== 'active'
+      : Boolean(m.isNoSync);
     const dispEmail = selAcct?.maskedEmail || m.maskedEmail || '';
     const showEmailTag = dispEmail && dispEmail.toLowerCase() !== String(m.displayName || '').toLowerCase();
 
@@ -355,6 +361,14 @@ function render() {
         : 'Active · ';
       metaStripHtml = `<div class="meta-strip">
         <span>${who}${agoHtml}</span>
+        ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
+      </div>`;
+    } else if (!isAcctNoSync) {
+      const idleWho = lastUser?.name
+        ? `Idle: <span class="op-name">${escapeHtml(lastUser.name)}</span> · `
+        : 'Idle · ';
+      metaStripHtml = `<div class="meta-strip">
+        <span>${idleWho}${agoHtml}</span>
         ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
       </div>`;
     } else {
@@ -402,7 +416,7 @@ function render() {
                 <span class="q-pct" data-role="pct">${m.hasSynced ? `${pct}%` : '—'}</span>
               </div>
               <div class="q-track">
-                <div class="q-fill ${isAcctActive ? 'live-sheen' : ''}" data-role="fill" style="width:${m.hasSynced ? (frac * 100).toFixed(1) : '0'}%; background:${statusColor(frac)};"></div>
+                <div class="q-fill ${isAcctLiveNow ? 'live-sheen' : ''}" data-role="fill" style="width:${m.hasSynced ? (frac * 100).toFixed(1) : '0'}%; background:${statusColor(frac)};"></div>
               </div>
             </div>`;
           })
@@ -436,7 +450,7 @@ function render() {
         ? `<input id="renameInput" class="inline-inp" value="${escapeHtml(m.displayName)}" maxlength="40" />
            <button class="btn btn-primary" style="height:21px;padding:0 6px;font-size:10.5px;" data-save-rename="${escapeHtml(m.id)}">Save</button>
            <button class="btn" style="height:21px;padding:0 6px;font-size:10.5px;" data-cancel-rename="1">Cancel</button>`
-        : `<span class="dot ${isAcctActive ? 'online' : ''}"></span>
+        : `<span class="dot ${isAcctActive ? 'online' : ''} ${isAcctLiveNow ? 'live' : ''}" title="${isAcctLiveNow ? 'Prompted <15m ago' : isAcctActive ? 'Signed in (5h window)' : isAcctNoSync ? 'Switched / No sync' : 'Idle >5h'}"></span>
            <span class="u-name">${escapeHtml(m.displayName)}</span>
            ${m.isSelf ? `<span class="you-tag">(you)</span>` : ''}
            ${showEmailTag ? `<span class="mono-tag">${escapeHtml(dispEmail)}</span>` : ''}`;

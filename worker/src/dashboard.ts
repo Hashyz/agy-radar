@@ -476,6 +476,9 @@ export function handleDashboardHtml(): Response {
     }
     .status-dot.online {
       background: var(--green);
+      box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.16);
+    }
+    .status-dot.online.live {
       animation: livePulse 2.4s ease-in-out infinite;
     }
     .card-title {
@@ -1821,10 +1824,13 @@ export function handleDashboardHtml(): Response {
       let bestMember = null;
       let nextResetSec = null;
       let nextResetWho = '';
-      const activePeopleSet = new Set();
+      const activePeopleMap = new Map();
 
       for (const m of syncedVisible) {
-        for (const u of (m.activeUsers || [])) activePeopleSet.add(u);
+        for (const u of (m.activeUsers || [])) {
+          if (!activePeopleMap.has(u)) activePeopleMap.set(u, []);
+          activePeopleMap.get(u).push(m.displayName);
+        }
         const s = m.summary || {};
         const g5RemSec = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
         const effG5 = (s.gemini5hResetSec > 0 && g5RemSec === 0) ? 1 : (s.gemini5h ?? 1);
@@ -1872,7 +1878,10 @@ export function handleDashboardHtml(): Response {
       const poolLabel = ps.sharedPoolCount > 0
         ? (poolCount + ' pools (' + ps.sharedPoolCount + ' shared)')
         : (poolCount + (poolCount === 1 ? ' pool' : ' pools'));
-      const activeNames = Array.from(activePeopleSet);
+      const activeNames = Array.from(activePeopleMap.keys());
+      const opsHoverMap = activeNames
+        .map((u) => u + ' \u2192 ' + (activePeopleMap.get(u) || []).join(', '))
+        .join('  ·  ');
 
       const rbBestVal = document.getElementById('rbBestVal');
       if (rbBestVal) {
@@ -1883,7 +1892,14 @@ export function handleDashboardHtml(): Response {
         document.getElementById('rbResetVal').textContent = nextResetSec ? formatShortDur(nextResetSec) : 'Ready';
         document.getElementById('rbResetSub').textContent = nextResetWho || 'All windows full';
         document.getElementById('rbOpsVal').textContent = String(activeNames.length);
-        document.getElementById('rbOpsSub').textContent = activeNames.length > 0 ? activeNames.join(', ') : 'Idle';
+        const rbOpsSubEl = document.getElementById('rbOpsSub');
+        const rbOpsCellEl = document.getElementById('rbOpsCell');
+        rbOpsSubEl.textContent = activeNames.length > 0 ? activeNames.join(', ') : 'Idle';
+        rbOpsSubEl.title = opsHoverMap;
+        rbOpsSubEl.style.cursor = opsHoverMap ? 'help' : '';
+        rbOpsSubEl.style.textDecoration = opsHoverMap ? 'underline dotted rgba(161, 161, 170, 0.45)' : '';
+        rbOpsSubEl.style.textUnderlineOffset = opsHoverMap ? '3px' : '';
+        if (rbOpsCellEl) rbOpsCellEl.title = opsHoverMap;
       } else {
         document.getElementById('telemetryRibbon').innerHTML =
           '<div class="metric-cell">' +
@@ -1907,11 +1923,15 @@ export function handleDashboardHtml(): Response {
               '<span class="metric-sub" id="rbResetSub">' + (nextResetWho ? escapeHtml(nextResetWho) : 'All windows full') + '</span>' +
             '</div>' +
           '</div>' +
-          '<div class="metric-cell">' +
+          '<div class="metric-cell" id="rbOpsCell"' + (opsHoverMap ? (' title="' + escapeHtml(opsHoverMap) + '"') : '') + '>' +
             '<div class="metric-kicker">Active Operators</div>' +
             '<div class="metric-main">' +
               '<span class="metric-val" id="rbOpsVal">' + activeNames.length + '</span>' +
-              '<span class="metric-sub" id="rbOpsSub">' + (activeNames.length > 0 ? escapeHtml(activeNames.join(', ')) : 'Idle') + '</span>' +
+              '<span class="metric-sub" id="rbOpsSub"' +
+                (opsHoverMap
+                  ? (' title="' + escapeHtml(opsHoverMap) + '" style="cursor:help;text-decoration:underline dotted rgba(161,161,170,0.45);text-underline-offset:3px;"')
+                  : '') +
+              '>' + (activeNames.length > 0 ? escapeHtml(activeNames.join(', ')) : 'Idle') + '</span>' +
             '</div>' +
           '</div>';
       }
@@ -2009,6 +2029,10 @@ export function handleDashboardHtml(): Response {
           ? (selectedAcct.lastUsedAt || selectedAcct.lastSyncedAt || m.lastUsedAt || m.lastSyncedAt)
           : (m.lastUsedAt || m.lastSyncedAt);
         const isAcctActive = selectedAcct ? Boolean(selectedAcct.isActive) : Boolean(m.isOnline);
+        const isAcctLiveNow = selectedAcct ? Boolean(selectedAcct.isLiveNow) : Boolean(m.isLiveNow);
+        const isAcctNoSync = selectedAcct
+          ? (selectedAcct.isNoSync !== undefined ? Boolean(selectedAcct.isNoSync) : selectedAcct.syncState !== 'active')
+          : Boolean(m.isNoSync);
         const displayEmailLabel = selectedAcct ? (selectedAcct.maskedEmail || '') : (m.maskedEmail || '');
         const showEmailTag = displayEmailLabel && displayEmailLabel.toLowerCase() !== String(m.displayName || '').toLowerCase();
 
@@ -2032,6 +2056,12 @@ export function handleDashboardHtml(): Response {
           const who = activeUsers[0] ? ('In use by <span class="operator-name">' + escapeHtml(activeUsers[0]) + '</span> · ') : 'Active · ';
           metaHtml = '<div class="meta-strip">' +
             '<div class="meta-left"><span>' + who + agoHtml + '</span></div>' +
+            (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
+          '</div>';
+        } else if (!isAcctNoSync) {
+          const idleWho = lastUser && lastUser.name ? ('Idle: <span class="operator-name">' + escapeHtml(lastUser.name) + '</span> · ') : 'Idle · ';
+          metaHtml = '<div class="meta-strip">' +
+            '<div class="meta-left"><span>' + idleWho + agoHtml + '</span></div>' +
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         } else {
@@ -2078,7 +2108,7 @@ export function handleDashboardHtml(): Response {
                 '<span class="q-pct" data-role="pct">' + (m.hasSynced ? (pct + '%') : '—') + '</span>' +
               '</div>' +
               '<div class="q-track">' +
-                '<div class="q-fill' + (isAcctActive ? ' live-sheen' : '') + '" data-role="fill" style="width:' + (m.hasSynced ? widthPct : '0') + '%; background:' + statusColor(frac) + ';"></div>' +
+                '<div class="q-fill' + (isAcctLiveNow ? ' live-sheen' : '') + '" data-role="fill" style="width:' + (m.hasSynced ? widthPct : '0') + '%; background:' + statusColor(frac) + ';"></div>' +
               '</div>' +
             '</div>';
           }).join('');
@@ -2089,11 +2119,12 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }).join('');
 
+        const dotClass = isAcctActive ? (isAcctLiveNow ? ' online live' : ' online') : '';
         const titleHtml = renamingMemberId === m.id
           ? '<input id="inlineRenameInput" class="inline-edit-input" value="' + escapeHtml(m.displayName) + '" maxlength="40" onclick="event.stopPropagation()" />' +
             '<button class="btn btn-sm btn-primary" onclick="submitInlineRename(\\'' + escapeHtml(m.id) + '\\')">Save</button>' +
             '<button class="btn btn-sm btn-ghost" onclick="cancelInlineRename(event)">Cancel</button>'
-          : '<span class="status-dot' + (isAcctActive ? ' online' : '') + '"></span>' +
+          : '<span class="status-dot' + dotClass + '"></span>' +
             '<span class="card-title">' + escapeHtml(m.displayName) + '</span>' +
             (m.isSelf ? '<span class="you-tag">(you)</span>' : '') +
             (showEmailTag ? '<span class="mono-tag">' + escapeHtml(displayEmailLabel) + '</span>' : '');
@@ -2130,6 +2161,10 @@ export function handleDashboardHtml(): Response {
           const selectedAcct = (m.accounts && m.accounts[0]) || null;
           const s = selectedAcct ? (selectedAcct.summary || m.summary || {}) : (m.summary || {});
           const isAcctActive = selectedAcct ? Boolean(selectedAcct.isActive) : Boolean(m.isOnline);
+          const isAcctLiveNow = selectedAcct ? Boolean(selectedAcct.isLiveNow) : Boolean(m.isLiveNow);
+          const isAcctNoSync = selectedAcct
+            ? (selectedAcct.isNoSync !== undefined ? Boolean(selectedAcct.isNoSync) : selectedAcct.syncState !== 'active')
+            : Boolean(m.isNoSync);
           const displayEmailLabel = selectedAcct ? (selectedAcct.maskedEmail || '') : (m.maskedEmail || '');
           const showEmailTag = displayEmailLabel && displayEmailLabel.toLowerCase() !== String(m.displayName || '').toLowerCase();
           const displayUsedAt = selectedAcct
@@ -2159,18 +2194,23 @@ export function handleDashboardHtml(): Response {
           }
 
           let opText = '';
-          if (m.userCollision && activeUsers.length >= 2) {
+          if (!m.hasSynced) {
+            opText = '<span style="color:var(--fg-subtle);">Awaiting sync</span>';
+          } else if (m.userCollision && activeUsers.length >= 2) {
             opText = '<span style="color:#fca5a5;">Collision: ' + escapeHtml(activeUsers.join(' & ')) + '</span>';
           } else if (isAcctActive) {
             opText = '<span style="color:var(--fg);">' + escapeHtml(activeUsers[0] || 'Active') + '</span> <span style="color:var(--fg-subtle);">· <span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span></span>';
+          } else if (!isAcctNoSync) {
+            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? ('Idle: ' + lastUser.name) : 'Idle') + '</span> <span style="color:var(--fg-subtle);">· <span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span></span>';
           } else {
-            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? ('Last: ' + lastUser.name) : 'Idle') + '</span> <span class="nosync-badge" style="margin-left:4px;">No sync</span>';
+            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? ('Last: ' + lastUser.name) : 'Used') + '</span> <span class="nosync-badge" style="margin-left:4px;">No sync</span>';
           }
 
+          const dotClass = isAcctActive ? (isAcctLiveNow ? ' online live' : ' online') : '';
           return '<tr>' +
             '<td>' +
               '<div style="display:flex;align-items:center;gap:8px;">' +
-                '<span class="status-dot' + (isAcctActive ? ' online' : '') + '"></span>' +
+                '<span class="status-dot' + dotClass + '"></span>' +
                 '<span style="font-weight:600;color:var(--fg);">' + escapeHtml(m.displayName) + '</span>' +
                 (showEmailTag ? '<span class="mono-tag">' + escapeHtml(displayEmailLabel) + '</span>' : '') +
               '</div>' +

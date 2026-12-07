@@ -12,6 +12,8 @@ import {
 } from './types';
 
 let schemaInitialized = false;
+const LIVE_PULSE_WINDOW_MS = 15 * 60 * 1000; // <15m: pulsing live dot & bar sheen
+const ACTIVE_OPERATOR_WINDOW_MS = 5 * 3600 * 1000; // <5h: signed-in active operator across 5h quota window
 
 export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -606,7 +608,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           s.deviceKey === deviceKey ? { ...s, isSignedIn: false } : s
         );
         const anyoneStillActive = updatedSessions.some(
-          (s) => s.isSignedIn && now - s.lastActiveAt < 20 * 60 * 1000
+          (s) => s.isSignedIn && now - s.lastActiveAt < ACTIVE_OPERATOR_WINDOW_MS
         );
         stmts.push(
           env.DB.prepare(
@@ -681,7 +683,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
             s.deviceKey === deviceKey ? { ...s, isSignedIn: false } : s
           );
           const stillHasOtherActiveUser = nextRowSessions.some(
-            (s) => s.isSignedIn && now - s.lastActiveAt < 20 * 60 * 1000
+            (s) => s.isSignedIn && now - s.lastActiveAt < ACTIVE_OPERATOR_WINDOW_MS
           );
 
           freezeStmts.push(
@@ -827,8 +829,8 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       if (prevState === 'logged_out' || prevState === 'inactive') {
         nextSyncState = 'inactive';
         nextIsActive = 0;
-      } else if (now - nextLastUsedAt > 30 * 60 * 1000) {
-        nextSyncState = 'inactive';
+      } else if (now - nextLastUsedAt > ACTIVE_OPERATOR_WINDOW_MS) {
+        nextSyncState = 'active';
         nextIsActive = 0;
       } else {
         nextSyncState = 'active';
@@ -1058,7 +1060,25 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       : undefined;
     const effectiveSelfMemberId = routedSelfRow ? routedSelfRow.id : callerMemberId;
 
-    const members = allMemberRows.map((m) => {
+    // Suppress un-anchored join token-holder placeholder rows once that member has routed to an account card
+    const visibleBoardRows = allMemberRows.filter((row) => {
+      if (row.sync_state === 'detached') return false;
+      if (!row.active_account_key && row.last_synced_at === 0) {
+        const rowNameLower = (row.display_name || '').trim().toLowerCase();
+        const hasRoutedElsewhere = allMemberRows.some((other) => {
+          if (other.id === row.id || !other.active_account_key) return false;
+          if (other.last_device_member_id === row.id) return true;
+          const sess = parseUsedBy(other.used_by_json);
+          return sess.some(
+            (s) => s.deviceKey === row.id || (rowNameLower && s.userName.toLowerCase() === rowNameLower)
+          );
+        });
+        if (hasRoutedElsewhere) return false;
+      }
+      return true;
+    });
+
+    const members = visibleBoardRows.map((m) => {
       let rawGroups: QuotaGroup[] = [];
       try {
         const parsed = JSON.parse(m.quotas_json || '{}');
@@ -1147,17 +1167,21 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           : (snapLastUsedAt || a.last_synced_at);
         const acctSyncState = a.sync_state || (a.is_active === 1 ? 'active' : 'inactive');
         const acctIsHidden = a.is_hidden === 1;
+        const acctIsNoSync = acctSyncState === 'inactive' || acctSyncState === 'logged_out';
         const acctIsActive =
-          a.is_active === 1 &&
-          acctSyncState === 'active' &&
+          !acctIsNoSync &&
           acctLastUsedAt > 0 &&
-          now - acctLastUsedAt < 15 * 60 * 1000;
+          now - acctLastUsedAt < ACTIVE_OPERATOR_WINDOW_MS;
+        const acctIsLiveNow =
+          acctIsActive && now - acctLastUsedAt < LIVE_PULSE_WINDOW_MS;
 
         return {
           accountKey: a.account_key,
           maskedEmail: displayEmail,
           isActive: acctIsActive,
-          isCurrentCli: a.is_active === 1 && acctSyncState !== 'logged_out',
+          isLiveNow: acctIsLiveNow,
+          isNoSync: acctIsNoSync,
+          isCurrentCli: a.is_active === 1 && !acctIsNoSync,
           syncState: acctSyncState,
           isHidden: acctIsHidden,
           lastModel: a.last_model,
@@ -1183,6 +1207,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           ? m.last_used_at
           : (snapLastUsedAt || m.last_synced_at);
       const memSyncState = m.sync_state || 'active';
+      const memIsNoSync = memSyncState === 'inactive' || memSyncState === 'logged_out';
       const memIsHidden = m.is_hidden === 1;
       const visibleAccounts = accounts.filter((a) => !a.isHidden);
       const allAcctsHidden = accounts.length > 0 && visibleAccounts.length === 0;
@@ -1191,13 +1216,20 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         !effectiveHidden &&
         (accounts.length > 0
           ? visibleAccounts.some((a) => a.isActive)
-          : memSyncState === 'active' && memLastUsedAt > 0 && now - memLastUsedAt < 15 * 60 * 1000);
+          : !memIsNoSync && memLastUsedAt > 0 && now - memLastUsedAt < ACTIVE_OPERATOR_WINDOW_MS);
+      const isLiveNow =
+        !effectiveHidden &&
+        (accounts.length > 0
+          ? visibleAccounts.some((a) => a.isLiveNow)
+          : isOnline && now - memLastUsedAt < LIVE_PULSE_WINDOW_MS);
 
       const sessions = parseUsedBy(m.used_by_json);
       const activeUserSet = new Set<string>();
-      for (const s of sessions) {
-        if (s.isSignedIn && s.lastActiveAt > 0 && now - s.lastActiveAt < 20 * 60 * 1000) {
-          activeUserSet.add(s.userName);
+      if (!memIsNoSync) {
+        for (const s of sessions) {
+          if (s.isSignedIn && s.lastActiveAt > 0 && now - s.lastActiveAt < ACTIVE_OPERATOR_WINDOW_MS) {
+            activeUserSet.add(s.userName);
+          }
         }
       }
       const activeUsers = Array.from(activeUserSet);
@@ -1218,6 +1250,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         lastSyncedAt: m.last_synced_at,
         lastUsedAt: memLastUsedAt,
         syncState: memSyncState,
+        isNoSync: memIsNoSync,
         isHidden: memIsHidden,
         effectiveHidden,
         planOverride: m.plan_override || '',
@@ -1226,6 +1259,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         lastUser,
         hasSynced: m.last_synced_at > 0,
         isOnline,
+        isLiveNow,
         groups: effectiveGroups,
         accounts,
         summary: {
@@ -1457,17 +1491,40 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       .first<RoomRow>();
     if (!room) return jsonResponse({ ok: false, error: 'Room not found.' }, 404);
 
-    await env.DB.batch([
-      env.DB.prepare(`DELETE FROM member_accounts WHERE member_id = ? AND room_id = ?`).bind(
-        targetMemberId,
-        room.id
-      ),
-      env.DB.prepare(`DELETE FROM usage_snapshots WHERE member_id = ? AND room_id = ?`).bind(
-        targetMemberId,
-        room.id
-      ),
-      env.DB.prepare(`DELETE FROM members WHERE id = ? AND room_id = ?`).bind(targetMemberId, room.id),
-    ]);
+    const targetRow = await env.DB.prepare(`SELECT * FROM members WHERE id = ? AND room_id = ?`)
+      .bind(targetMemberId, room.id)
+      .first<MemberRow>();
+
+    if (targetRow && !String(targetRow.member_token_hash || '').startsWith('acctcard_')) {
+      // Preserve real device auth token row as a detached invisible token-holder so the member's plugin never breaks
+      await env.DB.batch([
+        env.DB.prepare(`DELETE FROM member_accounts WHERE member_id = ? AND room_id = ?`).bind(
+          targetMemberId,
+          room.id
+        ),
+        env.DB.prepare(`DELETE FROM usage_snapshots WHERE member_id = ? AND room_id = ?`).bind(
+          targetMemberId,
+          room.id
+        ),
+        env.DB.prepare(
+          `UPDATE members
+           SET active_account_key = '', masked_email = '', quotas_json = '{}', last_synced_at = 0, last_used_at = 0, sync_state = 'detached', used_by_json = '[]'
+           WHERE id = ? AND room_id = ?`
+        ).bind(targetMemberId, room.id),
+      ]);
+    } else {
+      await env.DB.batch([
+        env.DB.prepare(`DELETE FROM member_accounts WHERE member_id = ? AND room_id = ?`).bind(
+          targetMemberId,
+          room.id
+        ),
+        env.DB.prepare(`DELETE FROM usage_snapshots WHERE member_id = ? AND room_id = ?`).bind(
+          targetMemberId,
+          room.id
+        ),
+        env.DB.prepare(`DELETE FROM members WHERE id = ? AND room_id = ?`).bind(targetMemberId, room.id),
+      ]);
+    }
 
     return jsonResponse({ ok: true });
   }
