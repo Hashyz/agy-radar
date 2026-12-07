@@ -157,6 +157,15 @@ fs.writeFileSync(
     Remove-Item -Force $BundleTmp -ErrorAction SilentlyContinue
     if ($LASTEXITCODE -ne 0) { throw "Failed to unpack plugin bundle" }
 
+    # Retire any stale in-memory mcp-server.mjs processes across open Antigravity windows so they reload the new bundle
+    try {
+      Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Name -match '^node(\.exe)?$' -and $_.CommandLine -match 'agy-radar.*mcp-server\.mjs'
+      } | ForEach-Object {
+        Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+      }
+    } catch {}
+
     # If system Node isn't on PATH, place portable node.exe into plugin bin/ and bind mcp_config.json + hooks.json to it
     if ($UsingPortableNode -or (-not $NodeCmd)) {
       $PluginNode = Join-Path $PluginDir "bin\\node.exe"
@@ -322,6 +331,7 @@ const path = require("path");
   );
 })().catch(e => { console.error(e); process.exit(1); });
 '
+pkill -f "agy-radar/bin/mcp-server.mjs" >/dev/null 2>&1 || true
 
 DISPLAY_NAME="\${PRESET_NAME:-\${USER:-Friend}}"
 if [ -n "$INVITE_CODE" ] && [ -z "$PRESET_NAME" ] && [ -r /dev/tty ]; then

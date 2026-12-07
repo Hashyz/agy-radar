@@ -17075,6 +17075,23 @@ function parseCliArgs(argv) {
   return { pluginRoot: pluginRoot2, dataDir };
 }
 var { pluginRoot } = parseCliArgs(process.argv.slice(2));
+var SELF_SCRIPT_PATH = process.argv[1] ? path.resolve(process.argv[1]) : "";
+var BOOT_SCRIPT_MTIME = (() => {
+  try {
+    return SELF_SCRIPT_PATH && fs.existsSync(SELF_SCRIPT_PATH) ? fs.statSync(SELF_SCRIPT_PATH).mtimeMs : 0;
+  } catch {
+    return 0;
+  }
+})();
+function isBundleOutdatedOnDisk() {
+  if (!BOOT_SCRIPT_MTIME || !SELF_SCRIPT_PATH) return false;
+  try {
+    const cur = fs.statSync(SELF_SCRIPT_PATH).mtimeMs;
+    return Math.abs(cur - BOOT_SCRIPT_MTIME) > 500;
+  } catch {
+    return false;
+  }
+}
 function formatSec(sec) {
   if (!sec || sec <= 0) return "ready";
   const d = Math.floor(sec / 86400);
@@ -17108,7 +17125,7 @@ async function buildAppState({ forceSync = false, initialOpen = false } = {}) {
     await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true }).catch(() => {
     });
     cfg = readConfig(pluginRoot);
-  } else if (configured && initialOpen && Date.now() - (cfg.lastPushedAt || 0) > 5 * 60 * 1e3) {
+  } else if (configured && initialOpen && cfg.autoSyncEnabled !== false && !isBundleOutdatedOnDisk() && Date.now() - (cfg.lastPushedAt || 0) > 5 * 60 * 1e3) {
     collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {
     });
   }
@@ -17136,6 +17153,7 @@ async function buildAppState({ forceSync = false, initialOpen = false } = {}) {
     serverUrl: cfg.serverUrl || "",
     defaultInviteCode: cfg.defaultInviteCode || "",
     myUserName: cfg.userName || cfg.displayName || "Member",
+    autoSyncEnabled: cfg.autoSyncEnabled !== false,
     cliAccountMismatch: Boolean(cfg.cliAccountMismatch),
     mismatchEmail: cfg.mismatchEmail || cfg.maskedEmail || "",
     activeAccountKey: cfg.accountKey || "",
@@ -17456,6 +17474,21 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         _meta: {
           ui: { visibility: ["app"] }
         }
+      },
+      {
+        name: "app_set_auto_sync",
+        title: "Toggle Silent Background Auto-Sync",
+        description: "Enable or pause automatic background post-prompt quota syncing on this machine.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            enabled: { type: "boolean" }
+          },
+          required: ["enabled"]
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
       }
     ]
   };
@@ -17724,14 +17757,32 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       structuredContent: state
     };
   }
+  if (name === "app_set_auto_sync") {
+    const enabled = Boolean(args.enabled);
+    writeConfig({ autoSyncEnabled: enabled }, pluginRoot);
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: enabled ? "Silent auto-sync enabled." : "Auto-sync paused." }],
+      structuredContent: state
+    };
+  }
   throw new Error(`Unknown tool: ${name}`);
 });
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  const bundleWatchdog = setInterval(() => {
+    if (isBundleOutdatedOnDisk()) {
+      process.exit(0);
+    }
+  }, 6e4);
+  bundleWatchdog.unref();
   const startupTimer = setTimeout(() => {
+    if (isBundleOutdatedOnDisk()) {
+      process.exit(0);
+    }
     const cfg = readConfig(pluginRoot);
-    if (cfg.serverUrl && cfg.memberToken && Date.now() - (cfg.lastPushedAt || 0) > 10 * 60 * 1e3) {
+    if (cfg.autoSyncEnabled !== false && cfg.serverUrl && cfg.memberToken && Date.now() - (cfg.lastPushedAt || 0) > 10 * 60 * 1e3) {
       collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {
       });
     }

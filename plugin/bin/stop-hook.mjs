@@ -5,10 +5,39 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const HOOK_COOLDOWN_MS = 60 * 1000; // Skip spawning agy.exe if already synced within the last 60s
+const LOCK_STALE_MS = 45 * 1000;
 
 function quoteBatchArg(val) {
   const s = String(val ?? '').replace(/%/g, '%%').replace(/"/g, '\\"');
   return `"${s}"`;
+}
+
+function readLocalRadarConfig() {
+  try {
+    const cfgPath = path.join(os.homedir(), '.gemini', 'config', 'agy-radar-config.json');
+    if (!fs.existsSync(cfgPath)) return null;
+    return JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function isSyncAlreadyRunningOrFresh(cfg) {
+  if (!cfg || !cfg.serverUrl || !cfg.memberToken) return true;
+  if (cfg.autoSyncEnabled === false) return true;
+  const now = Date.now();
+  if (cfg.lastPushedAt && now - cfg.lastPushedAt < HOOK_COOLDOWN_MS) {
+    return true;
+  }
+  try {
+    const lockPath = path.join(os.tmpdir(), 'agy-radar-sync.lock');
+    if (fs.existsSync(lockPath)) {
+      const stat = fs.statSync(lockPath);
+      if (now - stat.mtimeMs < LOCK_STALE_MS) return true;
+    }
+  } catch {}
+  return false;
 }
 
 async function readStdinJson() {
@@ -50,7 +79,7 @@ function launchSilentDetachedSync(modelName) {
       'set "NODE_USE_ENV_PROXY=1"',
       ...(pluginRootLine ? [pluginRootLine] : []),
       `${nodeCmd} >nul 2>&1`,
-      `del /q ${quoteBatchArg(vbsPath)} >nul 2>&1`,
+      `if exist ${quoteBatchArg(vbsPath)} del /q ${quoteBatchArg(vbsPath)} >nul 2>&1`,
       'del /q "%~f0" >nul 2>&1',
       '',
     ];
@@ -73,10 +102,24 @@ function launchSilentDetachedSync(modelName) {
       });
       return;
     } catch {
-      for (const f of [cmdPath, vbsPath]) {
+      try {
+        if (fs.existsSync(vbsPath)) fs.unlinkSync(vbsPath);
+      } catch {}
+      // VBScript-free Windows 11 24H2+ fallback using Win32 SW_HIDE (non-blocking)
+      try {
+        const safePsCmd = cmdPath.replace(/'/g, "''");
+        const psCmd = `Start-Process -FilePath 'cmd.exe' -ArgumentList '/d','/c','"${safePsCmd}"' -WindowStyle Hidden`;
+        execFileSync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', psCmd],
+          { timeout: 5000, stdio: 'ignore', windowsHide: true }
+        );
+        return;
+      } catch {
         try {
-          if (fs.existsSync(f)) fs.unlinkSync(f);
+          if (fs.existsSync(cmdPath)) fs.unlinkSync(cmdPath);
         } catch {}
+        return;
       }
     }
   }
@@ -93,9 +136,14 @@ function launchSilentDetachedSync(modelName) {
 async function main() {
   try {
     const payload = await readStdinJson();
-    // Privacy: ONLY read modelName; never read lastUserInput, transcriptPath, or workspacePaths
-    const modelName = typeof payload.modelName === 'string' ? payload.modelName : '';
-    launchSilentDetachedSync(modelName);
+    if (!payload.continuationActive) {
+      const cfg = readLocalRadarConfig();
+      if (!isSyncAlreadyRunningOrFresh(cfg)) {
+        // Privacy: ONLY read modelName; never read lastUserInput, transcriptPath, or workspacePaths
+        const modelName = typeof payload.modelName === 'string' ? payload.modelName : '';
+        launchSilentDetachedSync(modelName);
+      }
+    }
   } catch {
     // Never fail or block the user's conversation turn if offline
   }

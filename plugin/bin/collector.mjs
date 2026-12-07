@@ -69,15 +69,23 @@ export async function runSilentCommand(bin, args = [], { timeout = 25000 } = {})
       });
     } catch (err) {
       if (err && err.code === 'ENOENT') {
-        return execFileAsync(bin, args, { timeout, windowsHide: true });
+        // VBScript-free Windows 11 24H2+ fallback using Win32 SW_HIDE via Start-Process -WindowStyle Hidden
+        const safePsCmd = cmdPath.replace(/'/g, "''");
+        const psCmd = `$p = Start-Process -FilePath 'cmd.exe' -ArgumentList '/d','/c','"${safePsCmd}"' -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`;
+        await execFileAsync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', psCmd],
+          { timeout, windowsHide: true }
+        );
+      } else {
+        const stdout = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
+        const stderr = fs.existsSync(errPath) ? fs.readFileSync(errPath, 'utf8') : '';
+        const wrapped = new Error(stderr.trim() || err.message || `Command exited with error`);
+        wrapped.stdout = stdout;
+        wrapped.stderr = stderr;
+        wrapped.code = err.code;
+        throw wrapped;
       }
-      const stdout = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
-      const stderr = fs.existsSync(errPath) ? fs.readFileSync(errPath, 'utf8') : '';
-      const wrapped = new Error(stderr.trim() || err.message || `Command exited with error`);
-      wrapped.stdout = stdout;
-      wrapped.stderr = stderr;
-      wrapped.code = err.code;
-      throw wrapped;
     }
 
     const stdout = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
@@ -169,6 +177,7 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     creditsCheckedAt: saved.creditsCheckedAt || 0,
     cliAccountMismatch: Boolean(saved.cliAccountMismatch),
     mismatchEmail: saved.mismatchEmail || '',
+    autoSyncEnabled: saved.autoSyncEnabled !== false,
     lastPushedAt: saved.lastPushedAt || 0,
   };
 }
@@ -302,6 +311,32 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
   let maskedEmail = maskEmail(detectedEmail);
   let accountKey = hashAccountKey(detectedEmail);
 
+  let groups = [];
+  let usageError = '';
+  if (usageRes.status === 'fulfilled') {
+    try {
+      const parsed = JSON.parse(usageRes.value.stdout.trim());
+      const rawGroups = parsed?.command?.data?.groups;
+      if (Array.isArray(rawGroups)) {
+        groups = rawGroups.map((g) => ({
+          name: g.name,
+          description: g.description,
+          buckets: (g.buckets || []).map((b) => ({
+            id: b.id,
+            name: b.name,
+            window: b.window,
+            remaining_fraction: b.remaining_fraction,
+            reset_time: b.reset_time,
+          })),
+        }));
+      }
+    } catch (e) {
+      usageError = `Failed to parse agy usage JSON: ${e.message}`;
+    }
+  } else {
+    usageError = usageRes.reason?.message || 'agy usage command failed';
+  }
+
   const accountSwitched = Boolean(accountKey && accountKey !== cfg.accountKey);
   const creditsStale =
     !cfg.creditsCheckedAt || Date.now() - cfg.creditsCheckedAt > CREDITS_CACHE_TTL_MS;
@@ -338,32 +373,6 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
         accountKey = hashAccountKey(fallbackAuth.detectedEmail);
       }
     }
-  }
-
-  let groups = [];
-  let usageError = '';
-  if (usageRes.status === 'fulfilled') {
-    try {
-      const parsed = JSON.parse(usageRes.value.stdout.trim());
-      const rawGroups = parsed?.command?.data?.groups;
-      if (Array.isArray(rawGroups)) {
-        groups = rawGroups.map((g) => ({
-          name: g.name,
-          description: g.description,
-          buckets: (g.buckets || []).map((b) => ({
-            id: b.id,
-            name: b.name,
-            window: b.window,
-            remaining_fraction: b.remaining_fraction,
-            reset_time: b.reset_time,
-          })),
-        }));
-      }
-    } catch (e) {
-      usageError = `Failed to parse agy usage JSON: ${e.message}`;
-    }
-  } else {
-    usageError = usageRes.reason?.message || 'agy usage command failed';
   }
 
   const loggedOut = groups.length === 0 && (sawLoggedOut || !detectedEmail);

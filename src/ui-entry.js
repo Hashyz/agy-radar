@@ -858,7 +858,9 @@ function render() {
               ? `<input id="myNameInput" class="inline-inp" style="width:92px;" value="${escapeHtml(currentState.myUserName || '')}" maxlength="32" />
                  <button class="btn btn-primary" style="height:20px;padding:0 6px;font-size:10px;" data-action="save-my-name">Save</button>
                  <button class="btn" style="height:20px;padding:0 5px;font-size:10px;" data-action="cancel-my-name">Cancel</button>`
-              : `<span class="me-chip" title="Edit your personal Used-by name" data-action="edit-my-name">Operator: <b style="color:var(--fg-secondary);">${escapeHtml(currentState.myUserName || 'Member')}</b></span>`
+              : `<span class="me-chip" title="Edit your personal Used-by name" data-action="edit-my-name">Operator: <b style="color:var(--fg-secondary);">${escapeHtml(currentState.myUserName || 'Member')}</b></span>
+                 <span style="color:var(--border-strong);">·</span>
+                 <span class="me-chip" title="Toggle silent background post-prompt sync (60s cooldown)" data-action="toggle-auto-sync" style="display:inline-flex;align-items:center;gap:4px;"><span class="dot ${currentState.autoSyncEnabled !== false ? 'online' : ''}" style="width:5px;height:5px;box-shadow:none;"></span><span>Auto: <b style="color:var(--fg-secondary);">${currentState.autoSyncEnabled !== false ? 'Silent' : 'Paused'}</b></span></span>`
           }
         </div>
       </div>
@@ -1140,6 +1142,20 @@ function bindEvents() {
           } catch {}
         }
         render();
+      } else if (act === 'toggle-auto-sync') {
+        const nextEnabled = currentState?.autoSyncEnabled === false;
+        try {
+          const res = await app.callServerTool({
+            name: 'app_set_auto_sync',
+            arguments: { enabled: nextEnabled },
+          });
+          if (res?.structuredContent) {
+            currentState = res.structuredContent;
+            lastStateMs = Date.now();
+            showToast(nextEnabled ? 'Silent auto-sync enabled' : 'Auto-sync paused');
+            render();
+          }
+        } catch {}
       } else if (act === 'toggle-hidden-cards') {
         showHiddenCards = !showHiddenCards;
         render();

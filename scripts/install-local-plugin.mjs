@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,5 +21,23 @@ function copyDirRecursive(src, dest) {
   }
 }
 
+function retireStaleMcpServers() {
+  try {
+    if (process.platform === 'win32') {
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne ${process.pid} -and $_.Name -match '^node(\\.exe)?$' -and $_.CommandLine -match 'agy-radar.*mcp-server\\.mjs' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+      execFileSync(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', ps],
+        { windowsHide: true, stdio: 'ignore', timeout: 8000 }
+      );
+    } else {
+      execFileSync('pkill', ['-f', 'agy-radar/bin/mcp-server.mjs'], { stdio: 'ignore', timeout: 5000 });
+    }
+  } catch {
+    // ignore if none running
+  }
+}
+
 copyDirRecursive(srcPluginDir, destPluginDir);
-console.log(`Installed plugin to: ${destPluginDir}`);
+retireStaleMcpServers();
+console.log(`Installed plugin to: ${destPluginDir} (retired any stale MCP server instances)`);
