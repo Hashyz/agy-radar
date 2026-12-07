@@ -1,22 +1,37 @@
 import {
   App,
   applyDocumentTheme,
-  applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 
 const app = new App({ name: 'Antigravity Quota Radar', version: '1.0.0' }, {});
 
 let currentState = null;
 let lastStateMs = 0;
-let setupTab = 'join'; // 'join' | 'create'
+let setupTab = 'join';
 let showInviteBox = false;
 let showHiddenCards = false;
+let sortMode = 'best5h'; // 'best5h' | 'recent'
+let openMenuMemberId = '';
 let renamingMemberId = '';
 let editingMyName = false;
 let busy = false;
 let canOpenLinks = false;
-const selectedAcctByMember = {};
-const showHiddenAcctsByMember = {};
+
+const ICONS = {
+  radar: `<svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="4"></circle><line x1="12" y1="3" x2="12" y2="5"></line><line x1="21" y1="12" x2="19" y2="12"></line></svg>`,
+  sync: `<svg class="svg-icon" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>`,
+  plus: `<svg class="svg-icon" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>`,
+  ext: `<svg class="svg-icon" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>`,
+  swap: `<svg class="svg-icon" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>`,
+  dots: `<svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle><circle cx="5" cy="12" r="1.5"></circle></svg>`,
+};
+
+document.addEventListener('click', (ev) => {
+  if (openMenuMemberId && !ev.target.closest('.menu-wrap')) {
+    openMenuMemberId = '';
+    render();
+  }
+});
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -26,7 +41,7 @@ function showToast(msg) {
   clearTimeout(el._t);
   el._t = setTimeout(() => {
     el.style.display = 'none';
-  }, 2600);
+  }, 2400);
 }
 
 function escapeHtml(s) {
@@ -37,70 +52,60 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-function ringColor(frac) {
+function statusColor(frac) {
   if (frac < 0.15) return 'var(--red)';
   if (frac < 0.4) return 'var(--amber)';
   return 'var(--green)';
 }
 
-function renderRing(frac) {
-  const r = 7.5;
-  const c = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(1, frac));
-  const offset = c * (1 - clamped);
-  return `<svg class="ring-svg" viewBox="0 0 20 20">
-    <circle class="ring-bg" cx="10" cy="10" r="${r}"></circle>
-    <circle class="ring-fg" cx="10" cy="10" r="${r}" stroke="${ringColor(clamped)}"
-      stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
-  </svg>`;
-}
-
 function shortBucket(name, win) {
-  if (win === '5h' || /five hour|5h/i.test(name)) return '5h limit';
-  if (win === 'weekly' || /weekly/i.test(name)) return 'Weekly limit';
+  if (win === '5h' || /five hour|5h/i.test(name)) return '5h window';
+  if (win === 'weekly' || /weekly/i.test(name)) return 'Weekly';
   return name;
 }
 
-function formatCountdown(sec) {
-  if (!sec || sec <= 0) return '';
+function orderBuckets5hFirst(buckets) {
+  return [...(buckets || [])].sort((a, b) => {
+    const a5 = a.window === '5h' || String(a.id || '').endsWith('-5h') ? 0 : 1;
+    const b5 = b.window === '5h' || String(b.id || '').endsWith('-5h') ? 0 : 1;
+    return a5 - b5;
+  });
+}
+
+function formatShortDur(sec) {
+  if (!sec || sec <= 0) return 'Ready';
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  if (d > 0) return `Resets in ${d}d ${h}h`;
-  if (h > 0) return `Resets in ${h}h ${m}m`;
-  if (m > 0) return `Resets in ${m}m`;
-  return `Resets in ${sec}s`;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m`;
+  return `${sec}s`;
 }
 
 function formatAgo(ts) {
-  if (!ts) return 'Waiting for sync';
+  if (!ts) return 'never';
   const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diff < 15) return 'Just now';
+  if (diff < 15) return 'just now';
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-function initials(name) {
-  const parts = String(name || '?').trim().split(/\s+/);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return String(name || '?').slice(0, 2).toUpperCase();
-}
-
-function renderSparkline(history, color) {
+function renderSparkline(history) {
   const pts = (history || []).filter((p) => p.g5 !== null && p.g5 !== undefined);
   if (pts.length < 2) return '';
   const minT = pts[0].t;
   const maxT = Math.max(pts[pts.length - 1].t, minT + 1);
-  const W = 90, H = 22;
+  const W = 68, H = 16;
   const coords = pts.map((p) => {
     const x = ((p.t - minT) / (maxT - minT)) * W;
-    const y = (1 - Math.max(0, Math.min(100, p.g5)) / 100) * (H - 4) + 2;
+    const y = (1 - Math.max(0, Math.min(100, p.g5)) / 100) * (H - 3) + 1.5;
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-    <polyline fill="none" stroke="${escapeHtml(color)}" stroke-width="1.8" points="${coords.join(' ')}" />
+    <polyline fill="none" stroke="#71717a" stroke-width="1.4" points="${coords.join(' ')}" />
   </svg>`;
 }
 
@@ -111,43 +116,63 @@ function renderLocalPreviewCard(localPreview) {
   const now = Date.now();
   const groupsHtml = localPreview.groups
     .map((g) => {
-      const rows = (g.buckets || [])
+      const rows = orderBuckets5hFirst(g.buckets || [])
         .map((b) => {
           const frac = b.remaining_fraction ?? 1;
           const pct = Math.round(frac * 100);
           const resetMs = Date.parse(b.reset_time || '');
           const remSec = !Number.isNaN(resetMs) && resetMs > 86400000 ? Math.max(0, Math.floor((resetMs - now) / 1000)) : 0;
-          return `<div class="b-row">
-            <div>
-              <div class="b-name">${escapeHtml(shortBucket(b.name, b.window))}</div>
-              <div class="b-sub">${escapeHtml(remSec > 0 ? formatCountdown(remSec) : 'Full quota ready')}</div>
+          return `<div class="q-item">
+            <div class="q-head">
+              <div class="q-left">
+                <span class="q-name">${escapeHtml(shortBucket(b.name, b.window))}</span>
+                <span class="q-reset">${escapeHtml(remSec > 0 ? formatShortDur(remSec) : 'Ready')}</span>
+              </div>
+              <span class="q-pct">${pct}%</span>
             </div>
-            <div class="b-right">
-              <span class="b-pct">${pct}% left</span>
-              ${renderRing(frac)}
+            <div class="q-track">
+              <div class="q-fill" style="width:${(frac * 100).toFixed(1)}%; background:${statusColor(frac)};"></div>
             </div>
           </div>`;
         })
         .join('');
-      return `<div class="g-title">${escapeHtml(g.name)}</div>${rows}`;
+      return `<div class="g-sec"><div class="g-title">${escapeHtml(g.name)}</div>${rows}</div>`;
     })
     .join('');
 
   return `<div class="card">
-    <div class="card-head">
-      <div class="u-row">
-        <div class="avatar" style="background:#8b5cf6;">ME</div>
-        <div>
-          <div class="u-name">My Local Quota ${localPreview.maskedEmail ? `<span class="pill pill-email">${escapeHtml(localPreview.maskedEmail)}</span>` : ''}</div>
-          <div class="u-meta">Live from local Antigravity CLI</div>
-        </div>
+    <div class="card-top">
+      <div class="id-group">
+        <span class="dot online"></span>
+        <span class="u-name">Local Quota</span>
+        ${localPreview.maskedEmail ? `<span class="mono-tag">${escapeHtml(localPreview.maskedEmail)}</span>` : ''}
       </div>
-      <div class="pills">
-        <span class="pill">⚡ ${localPreview.remainingCredits ?? 0} Credits</span>
-      </div>
+      <span class="mono" style="font-size:10.5px; color:var(--fg-subtle);">${localPreview.remainingCredits ?? 0} cr</span>
     </div>
     ${groupsHtml}
   </div>`;
+}
+
+function getEffective5h(m, elapsedSec) {
+  if (!m.hasSynced) return -1;
+  const s = m.summary || {};
+  const rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
+  if (s.gemini5hResetSec > 0 && rem === 0) return 1;
+  return s.gemini5h ?? 1;
+}
+
+function sortMembers(list, elapsedSec) {
+  return [...list].sort((a, b) => {
+    if (sortMode === 'recent') {
+      if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
+      return (b.lastUsedAt || 0) - (a.lastUsedAt || 0);
+    }
+    const a5 = getEffective5h(a, elapsedSec);
+    const b5 = getEffective5h(b, elapsedSec);
+    if (Math.abs(b5 - a5) > 0.005) return b5 - a5;
+    if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
+    return (b.lastUsedAt || 0) - (a.lastUsedAt || 0);
+  });
 }
 
 function render() {
@@ -159,29 +184,29 @@ function render() {
     const invDefault = currentState.defaultInviteCode || '';
     root.innerHTML = `
       <div class="head">
-        <div class="title-wrap">
-          <div class="badge-icon">✦</div>
+        <div class="brand-line">
+          <div class="brand-mark">${ICONS.radar}</div>
           <div>
-            <div class="room-title">Antigravity Quota Radar</div>
-            <div class="room-sub">Connect to share live usage with friends</div>
+            <div class="room-title">Quota Radar</div>
+            <div class="sub-line" style="margin-top:1px;">Connect shared room telemetry</div>
           </div>
         </div>
       </div>
       ${currentState.actionError ? `<div class="err-banner">${escapeHtml(currentState.actionError)}</div>` : ''}
       <div class="card">
         <div class="tabs">
-          <button class="tab ${setupTab === 'join' ? 'active' : ''}" data-action="tab-join">Join Friend Room</button>
-          <button class="tab ${setupTab === 'create' ? 'active' : ''}" data-action="tab-create">Create New Room</button>
+          <button class="tab ${setupTab === 'join' ? 'active' : ''}" data-action="tab-join">Join Room</button>
+          <button class="tab ${setupTab === 'create' ? 'active' : ''}" data-action="tab-create">Create Room</button>
         </div>
         <div class="field">
-          <label>Watching Server URL</label>
-          <input id="fServerUrl" placeholder="https://agy-radar.<you>.workers.dev" value="${escapeHtml(srvDefault)}" />
+          <label>Server URL</label>
+          <input id="fServerUrl" class="mono" placeholder="https://agy-radar.vercel.app" value="${escapeHtml(srvDefault)}" />
         </div>
         ${
           setupTab === 'join'
             ? `<div class="field">
-                <label>Room Invite Code</label>
-                <input id="fInviteCode" placeholder="AGY-XXXXXX" value="${escapeHtml(invDefault)}" />
+                <label>Invite Code</label>
+                <input id="fInviteCode" class="mono" placeholder="AGY-XXXXXX" value="${escapeHtml(invDefault)}" />
               </div>`
             : `<div class="field">
                 <label>Room Name</label>
@@ -189,12 +214,12 @@ function render() {
               </div>`
         }
         <div class="field">
-          <label>Your Display Name</label>
+          <label>Your Name</label>
           <input id="fDisplayName" placeholder="e.g. Mt Hyz" />
         </div>
-        <button class="btn btn-primary" style="width:100%; justify-content:center; padding:8px;"
+        <button class="btn btn-primary" style="width:100%; justify-content:center; height:30px;"
           ${busy ? 'disabled' : ''} data-action="${setupTab === 'join' ? 'submit-join' : 'submit-create'}">
-          ${busy ? 'Connecting...' : setupTab === 'join' ? 'Join Room & Sync Usage →' : 'Create Room & Sync Usage →'}
+          ${busy ? 'Connecting...' : setupTab === 'join' ? 'Join Room' : 'Create Room'}
         </button>
       </div>
       ${renderLocalPreviewCard(currentState.localPreview)}
@@ -213,47 +238,64 @@ function render() {
 
   const inviteDrawer = showInviteBox
     ? `<div class="card">
-        <div style="font-weight:700; margin-bottom:6px;">Invite Friends (${escapeHtml(inviteCode)})</div>
-        <div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">
-          Click any box below to copy. Running the command installs this plugin and joins your room automatically:
+        <div style="font-weight:600; font-size:12px; margin-bottom:4px;">Invite Friends (${escapeHtml(inviteCode)})</div>
+        <div style="font-size:11px; color:var(--fg-muted); margin-bottom:7px;">
+          Click any snippet to copy:
         </div>
-        <div style="font-size:11px; font-weight:600; color:var(--text-muted);">Windows PowerShell</div>
+        <div style="font-size:10.5px; color:var(--fg-subtle);">Windows PowerShell</div>
         <div class="code-snippet" data-copy="${escapeHtml(ps1Cmd)}">${escapeHtml(ps1Cmd)}</div>
-        <div style="font-size:11px; font-weight:600; color:var(--text-muted); margin-top:8px;">macOS / Linux</div>
+        <div style="font-size:10.5px; color:var(--fg-subtle); margin-top:6px;">macOS / Linux</div>
         <div class="code-snippet" data-copy="${escapeHtml(shCmd)}">${escapeHtml(shCmd)}</div>
         ${
           room.dashboardUrl
-            ? `<div style="font-size:11px; font-weight:600; color:var(--text-muted); margin-top:8px;">Web Dashboard Link</div>
+            ? `<div style="font-size:10.5px; color:var(--fg-subtle); margin-top:6px;">Web Dashboard</div>
                <div class="code-snippet" data-copy="${escapeHtml(room.dashboardUrl)}">${escapeHtml(room.dashboardUrl)}</div>`
             : ''
         }
       </div>`
     : '';
 
-  const visibleMembers = members.filter((m) => !m.effectiveHidden);
-  const hiddenMembers = members.filter((m) => m.effectiveHidden);
+  const visibleMembers = sortMembers(members.filter((m) => !m.effectiveHidden), elapsedSec);
+  const hiddenMembers = sortMembers(members.filter((m) => m.effectiveHidden), elapsedSec);
   const selfMember = members.find((m) => m.isSelf) || null;
 
+  let bestAvail = null;
+  for (const m of visibleMembers) {
+    if (!m.hasSynced) continue;
+    const v = getEffective5h(m, elapsedSec);
+    if (!bestAvail || v > bestAvail.val) bestAvail = { name: m.displayName, val: v };
+  }
+  const ps = currentState.roomData?.poolSummary || {};
+
+  const miniRibbonHtml =
+    visibleMembers.length >= 2
+      ? `<div class="mini-ribbon">
+          <div class="mini-cell">
+            <div class="mini-kicker">Best 5h Headroom</div>
+            <div class="mini-val-row">
+              <span class="mini-val">${bestAvail ? `${Math.round(bestAvail.val * 100)}%` : '—'}</span>
+              <span class="mini-sub">${bestAvail ? escapeHtml(bestAvail.name) : ''}</span>
+            </div>
+          </div>
+          <div class="mini-cell">
+            <div class="mini-kicker">Combined 5h</div>
+            <div class="mini-val-row">
+              <span class="mini-val">${ps.distinctPoolCount ? `${ps.deduplicatedGemini5hTotalPct ?? 0}%` : '—'}</span>
+              <span class="mini-sub">${ps.distinctPoolCount || visibleMembers.length} pools</span>
+            </div>
+          </div>
+        </div>
+        <div class="bar-row">
+          <span style="font-size:10.5px; color:var(--fg-subtle);">${visibleMembers.length} active cards</span>
+          <div class="seg-group">
+            <button class="seg-btn ${sortMode === 'best5h' ? 'active' : ''}" data-sort="best5h">Best 5h</button>
+            <button class="seg-btn ${sortMode === 'recent' ? 'active' : ''}" data-sort="recent">Recent</button>
+          </div>
+        </div>`
+      : '';
+
   function renderMemberCard(m, inHiddenTray) {
-    const allAccts = Array.isArray(m.accounts) ? m.accounts : [];
-    const visAccts = allAccts.filter((a) => !a.isHidden);
-    const hidAccts = allAccts.filter((a) => a.isHidden);
-    const expandHiddenTabs = inHiddenTray || Boolean(showHiddenAcctsByMember[m.id]);
-    const poolOfTabs = expandHiddenTabs ? allAccts : visAccts;
-
-    const selKey =
-      selectedAcctByMember[m.id] ||
-      poolOfTabs.find((a) => a.isCurrentCli)?.accountKey ||
-      poolOfTabs[0]?.accountKey ||
-      m.activeAccountKey ||
-      allAccts[0]?.accountKey ||
-      '';
-    const selAcct =
-      poolOfTabs.find((a) => a.accountKey === selKey) ||
-      poolOfTabs[0] ||
-      allAccts[0] ||
-      null;
-
+    const selAcct = (Array.isArray(m.accounts) && m.accounts[0]) || null;
     const dispGroups = selAcct?.groups?.length ? selAcct.groups : m.groups || [];
     const dispCredits = selAcct ? selAcct.remainingCredits ?? 0 : m.remainingCredits ?? 0;
     const dispModel = selAcct ? selAcct.lastModel || '' : m.lastModel || '';
@@ -262,146 +304,137 @@ function render() {
       : m.lastUsedAt || m.lastSyncedAt;
     const isAcctActive = selAcct ? Boolean(selAcct.isActive) : Boolean(m.isOnline);
     const dispEmail = selAcct?.maskedEmail || m.maskedEmail || '';
-    const dispAcctKey = selAcct?.accountKey || '';
-    const isSelHidden = selAcct ? Boolean(selAcct.isHidden) : Boolean(m.isHidden);
+    const showEmailTag = dispEmail && dispEmail.toLowerCase() !== String(m.displayName || '').toLowerCase();
 
-    const showTabRow = poolOfTabs.length >= 2 || hidAccts.length > 0;
-    const acctTabsHtml = showTabRow
-      ? `<div class="acct-tabs">${poolOfTabs
-          .map((a) => {
-            const s = a.summary || {};
-            const g5Rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
-            const g5Eff = s.gemini5hResetSec > 0 && g5Rem === 0 ? 1 : s.gemini5h ?? 1;
-            const g5Pct = Math.round(g5Eff * 100);
-            const isSel = selAcct && selAcct.accountKey === a.accountKey;
-            const isReady = !a.isActive && g5Pct >= 99;
-            const prefix = a.isHidden ? '🙈 ' : a.isActive ? '🟢 ' : isReady ? '⚡ ' : '';
-            const hideBtn = `<span class="acct-x" title="${a.isHidden ? 'Unhide account' : 'Hide unused account'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="${escapeHtml(a.accountKey)}" data-vis-hide="${a.isHidden ? '0' : '1'}">${a.isHidden ? 'Unhide' : '👁'}</span>`;
-            const remBtn = !a.isActive
-              ? `<span class="acct-x" title="Delete account tab" data-rm-acct="${escapeHtml(a.accountKey)}" data-rm-mem="${escapeHtml(m.id)}">×</span>`
-              : '';
-            return `<button class="acct-tab ${isSel ? 'selected' : ''} ${isReady ? 'ready' : ''}" data-sel-mem="${escapeHtml(m.id)}" data-sel-acct="${escapeHtml(a.accountKey)}">${prefix}${escapeHtml(a.maskedEmail)} · ${g5Pct}%${hideBtn}${remBtn}</button>`;
-          })
-          .join('')}${
-          hidAccts.length > 0 && !inHiddenTray
-            ? `<button class="acct-tab" data-toggle-hid-accts="${escapeHtml(m.id)}">${expandHiddenTabs ? 'Hide hidden' : `👁 Hidden (${hidAccts.length})`}</button>`
-            : ''
-        }</div>`
-      : '';
+    const poolInfo = selAcct?.pool || m.pool || null;
+    const tierStr =
+      m.planOverride ||
+      (poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '');
+    const tierCls = tierStr === 'Ultra' ? 'ultra' : '';
 
-    const groups = dispGroups
+    const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
+    const lastUser = m.lastUser || null;
+    const agoStr = formatAgo(dispUsedAt);
+
+    let metaStripHtml = '';
+    if (!m.hasSynced) {
+      metaStripHtml = `<div class="meta-strip"><span>Awaiting sync</span></div>`;
+    } else if (m.userCollision && activeUsers.length >= 2) {
+      metaStripHtml = `<div class="meta-strip collision">
+        <span>Collision: <b style="color:#fecaca;">${escapeHtml(activeUsers.join(' & '))}</b> · ${escapeHtml(agoStr)}</span>
+        ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
+      </div>`;
+    } else if (isAcctActive) {
+      const who = activeUsers[0]
+        ? `In use by <span class="op-name">${escapeHtml(activeUsers[0])}</span> · `
+        : 'Active · ';
+      metaStripHtml = `<div class="meta-strip">
+        <span>${who}${escapeHtml(agoStr)}</span>
+        ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
+      </div>`;
+    } else {
+      const lastWho = lastUser?.name
+        ? `Last: <span class="op-name">${escapeHtml(lastUser.name)}</span> · `
+        : 'Used ';
+      metaStripHtml = `<div class="meta-strip">
+        <span>${lastWho}${escapeHtml(agoStr)}<span class="nosync-badge">No sync</span></span>
+        ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
+      </div>`;
+    }
+
+    const sharedNoteHtml =
+      m.hasSynced && poolInfo?.status === 'shared'
+        ? `<div class="shared-note" title="${escapeHtml(poolInfo.tooltip || '')}">Shared family pool${
+            poolInfo.sharedBurnBreakdown?.length
+              ? ` · ${poolInfo.sharedBurnBreakdown.map((b) => `${escapeHtml(b.name)} ${b.weeklyUsedPct}% wk`).join(' / ')}`
+              : ''
+          }</div>`
+        : '';
+
+    const groupsHtml = dispGroups
       .map((g) => {
-        const rows = (g.buckets || [])
+        const rows = orderBuckets5hFirst(g.buckets || [])
           .map((b) => {
             const origSec = b.resets_in_seconds || 0;
             const remSec = Math.max(0, origSec - elapsedSec);
             const autoReset = b.was_auto_reset || (origSec > 0 && remSec === 0);
             const frac = !m.hasSynced ? 1 : autoReset ? 1 : b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
             const pct = Math.round(frac * 100);
-            const sub = !m.hasSynced
-              ? 'Awaiting first sync'
+            const resetStr = !m.hasSynced
+              ? '—'
               : autoReset
-              ? '⚡ Reset to 100%'
+              ? 'Reset 100%'
               : remSec > 0
-              ? formatCountdown(remSec)
-              : 'Full quota ready';
-            return `<div class="b-row">
-              <div>
-                <div class="b-name">${escapeHtml(shortBucket(b.name, b.window))}</div>
-                <div class="b-sub">${escapeHtml(sub)}</div>
+              ? formatShortDur(remSec)
+              : 'Ready';
+            return `<div class="q-item">
+              <div class="q-head">
+                <div class="q-left">
+                  <span class="q-name">${escapeHtml(shortBucket(b.name, b.window))}</span>
+                  <span class="q-reset">${escapeHtml(resetStr)}</span>
+                </div>
+                <span class="q-pct">${m.hasSynced ? `${pct}%` : '—'}</span>
               </div>
-              <div class="b-right">
-                <span class="b-pct">${m.hasSynced ? `${pct}% left` : '—'}</span>
-                ${renderRing(frac)}
+              <div class="q-track">
+                <div class="q-fill" style="width:${m.hasSynced ? (frac * 100).toFixed(1) : '0'}%; background:${statusColor(frac)};"></div>
               </div>
             </div>`;
           })
           .join('');
-        return `<div class="g-title">${escapeHtml(g.name)}</div>${rows}`;
+        return `<div class="g-sec"><div class="g-title">${escapeHtml(g.name)}</div>${rows}</div>`;
       })
       .join('');
 
-    const poolInfo = selAcct?.pool || m.pool || null;
-    const tierStr =
-      m.planOverride ||
-      (poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '');
-    const tierCls =
-      tierStr === 'Ultra'
-        ? 'pill-tier-ultra'
-        : tierStr.includes('Pro')
-        ? 'pill-tier-pro'
-        : 'pill-tier-free';
-    let poolBarHtml = '';
-    if (m.hasSynced && poolInfo) {
-      const cls = poolInfo.status === 'shared' ? 'shared' : poolInfo.status === 'independent' ? '' : 'idle';
-      const burnHtml =
-        poolInfo.status === 'shared' && poolInfo.sharedBurnBreakdown?.length
-          ? `<div class="pool-burn">Burn: ${poolInfo.sharedBurnBreakdown
-              .map((b) => `${escapeHtml(b.name)} ${b.weeklyUsedPct}% wk`)
-              .join(' · ')}</div>`
-          : '';
-      poolBarHtml = `<div class="pool-bar ${cls}" title="${escapeHtml(poolInfo.tooltip || '')}">
-        <span>${escapeHtml(poolInfo.statusLabel)}</span>
-        ${
-          tierStr
-            ? `<span class="pill pill-tier ${tierCls}" title="Click to cycle plan badge (Auto → Ultra → Pro → Free)" data-cycle-plan="${escapeHtml(m.id)}" data-cur-plan="${escapeHtml(m.planOverride || '')}">${escapeHtml(tierStr)} ▾</span>`
-            : ''
-        }
-        ${burnHtml}
-      </div>`;
-    }
+    const isMenuOpen = openMenuMemberId === m.id;
+    const menuHtml = `<div class="menu-wrap">
+      <button class="menu-btn ${isMenuOpen ? 'open' : ''}" data-open-menu="${escapeHtml(m.id)}" title="Options">${ICONS.dots}</button>
+      ${
+        isMenuOpen
+          ? `<div class="menu-pop">
+              <button class="menu-item" data-start-rename="${escapeHtml(m.id)}"><span>Rename card</span></button>
+              <button class="menu-item" data-cycle-plan="${escapeHtml(m.id)}" data-cur-plan="${escapeHtml(m.planOverride || '')}"><span>Cycle plan</span><span class="mono" style="font-size:10px;color:var(--fg-subtle);">${escapeHtml(m.planOverride || 'Auto')}</span></button>
+              ${
+                m.isSelf
+                  ? `<button class="menu-item" data-action="switch-cli"><span>Switch CLI account</span></button>`
+                  : ''
+              }
+              <div class="menu-sep"></div>
+              <button class="menu-item" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="" data-vis-hide="${inHiddenTray ? '0' : '1'}"><span>${inHiddenTray ? 'Unhide card' : 'Hide from room'}</span></button>
+            </div>`
+          : ''
+      }
+    </div>`;
 
-    const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
-    const lastUser = m.lastUser || null;
-    const usedByBadgeHtml =
-      m.userCollision && activeUsers.length >= 2
-        ? `<span class="pill pill-collision" title="Multiple people actively using this account!">👥 Used by ${escapeHtml(activeUsers.join(' & '))}</span>`
-        : isAcctActive && activeUsers.length === 1
-        ? `<span class="pill pill-user">👤 Used by ${escapeHtml(activeUsers[0])}</span>`
-        : '';
-
-    const metaLine = !m.hasSynced
-      ? 'Waiting for sync'
-      : isAcctActive
-      ? `Used ${formatAgo(dispUsedAt)}`
-      : lastUser?.name
-      ? `Last: ${lastUser.name} · ${formatAgo(dispUsedAt)} · No sync`
-      : `Used ${formatAgo(dispUsedAt)} · No sync`;
-
-    const showEmailPill = dispEmail && dispEmail.toLowerCase() !== String(m.displayName || '').toLowerCase();
-
-    const nameRowHtml =
+    const titleHtml =
       renamingMemberId === m.id
-        ? `<div class="u-name" style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-             <input id="renameInput" value="${escapeHtml(m.displayName)}" maxlength="40" style="width:115px; padding:2px 6px; font-size:12px; border-radius:5px; border:1px solid var(--accent); background:var(--bg); color:var(--text);" />
-             <button class="btn btn-primary" style="padding:2px 7px; font-size:10.5px;" data-save-rename="${escapeHtml(m.id)}">Save</button>
-             <button class="icon-btn" data-cancel-rename="1">✕</button>
-           </div>`
-        : `<div class="u-name" style="display:flex; align-items:center; gap:3px; flex-wrap:wrap;"><span>${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}</span><button class="icon-btn" title="Rename account card title" data-start-rename="${escapeHtml(m.id)}">✎</button><span class="dot ${isAcctActive ? 'online' : ''}"></span>${showEmailPill ? `<span class="pill pill-email ${!isAcctActive ? 'inactive' : ''}">${escapeHtml(dispEmail)}</span>` : ''}${usedByBadgeHtml}${m.hasSynced && !isAcctActive ? `<span class="pill pill-nosync">No sync</span>` : ''}</div>`;
+        ? `<input id="renameInput" class="inline-inp" value="${escapeHtml(m.displayName)}" maxlength="40" />
+           <button class="btn btn-primary" style="height:21px;padding:0 6px;font-size:10.5px;" data-save-rename="${escapeHtml(m.id)}">Save</button>
+           <button class="btn" style="height:21px;padding:0 6px;font-size:10.5px;" data-cancel-rename="1">Cancel</button>`
+        : `<span class="dot ${isAcctActive ? 'online' : ''}"></span>
+           <span class="u-name">${escapeHtml(m.displayName)}</span>
+           ${m.isSelf ? `<span class="you-tag">(you)</span>` : ''}
+           ${showEmailTag ? `<span class="mono-tag">${escapeHtml(dispEmail)}</span>` : ''}`;
 
     return `<div class="card ${inHiddenTray ? 'dimmed' : ''}">
-      <div class="card-head">
-        <div class="u-row">
-          <div class="avatar" style="background:${escapeHtml(m.avatarColor || '#8b5cf6')}">${escapeHtml(initials(m.displayName))}</div>
-          <div style="min-width:0;">
-            ${nameRowHtml}
-            <div class="u-meta">${escapeHtml(metaLine)}</div>
-          </div>
-        </div>
-        <div class="pills">
-          <span class="pill">⚡ ${dispCredits} Credits</span>
-          ${dispModel ? `<span class="pill">✦ ${escapeHtml(dispModel)}</span>` : ''}
+      <div class="card-top">
+        <div class="id-group">${titleHtml}</div>
+        <div class="card-top-right">
+          ${
+            tierStr
+              ? `<span class="tier-tag ${tierCls}" title="Click to cycle plan" data-cycle-plan="${escapeHtml(m.id)}" data-cur-plan="${escapeHtml(m.planOverride || '')}">${escapeHtml(tierStr)}</span>`
+              : ''
+          }
+          ${menuHtml}
         </div>
       </div>
-      ${acctTabsHtml}
-      ${poolBarHtml}
-      ${groups}
+      ${metaStripHtml}
+      ${sharedNoteHtml}
+      ${groupsHtml}
       <div class="foot">
-        <span>🔥 ${escapeHtml(m.burnRate?.paceNote || 'Steady')}</span>
-        <span style="display:inline-flex; align-items:center; gap:6px;">
-          ${renderSparkline(m.history, m.avatarColor || '#8b5cf6')}
-          ${m.isSelf ? `<button class="icon-btn" title="Switch signed-in Antigravity CLI account" data-action="switch-cli">⇄ Switch Acct</button>` : ''}
-          <button class="icon-btn" title="${inHiddenTray ? 'Unhide card' : 'Hide card'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="" data-vis-hide="${inHiddenTray ? '0' : '1'}">${inHiddenTray ? 'Unhide' : '👁'}</button>
+        <span>${escapeHtml(m.burnRate?.paceNote || 'Idle')}</span>
+        <span style="display:inline-flex; align-items:center; gap:8px;">
+          ${renderSparkline(m.history)}
+          <span style="${dispCredits > 0 ? 'color:var(--fg-secondary);' : ''}">${dispCredits} cr</span>
         </span>
       </div>
     </div>`;
@@ -411,18 +444,20 @@ function render() {
   const hiddenSectionHtml =
     hiddenMembers.length > 0
       ? `<button class="hidden-toggle" data-action="toggle-hidden-cards">${
-          showHiddenCards ? `▾ Hide hidden (${hiddenMembers.length})` : `👁 Show hidden (${hiddenMembers.length})`
+          showHiddenCards
+            ? `Hide ${hiddenMembers.length} archived card${hiddenMembers.length === 1 ? '' : 's'}`
+            : `Show ${hiddenMembers.length} hidden card${hiddenMembers.length === 1 ? '' : 's'}`
         }</button>${showHiddenCards ? hiddenMembers.map((m) => renderMemberCard(m, true)).join('') : ''}`
       : '';
 
   const mismatchBannerHtml = currentState.cliAccountMismatch
     ? `<div class="warn-banner">
-        <div><b>Account switched in IDE?</b> <code>${escapeHtml(currentState.mismatchEmail || 'CLI account')}</code> had 0% quota change on your last prompt and is frozen at <b>No sync</b>.</div>
+        <div><b>Account switched in IDE?</b> <code class="mono">${escapeHtml(currentState.mismatchEmail || 'CLI')}</code> had 0% quota change on your last prompt and is frozen at <b>No sync</b>.</div>
         <div class="btn-row">
-          <button class="btn btn-primary" ${busy ? 'disabled' : ''} data-action="switch-cli">⇄ Switch CLI Account</button>
+          <button class="btn btn-primary" ${busy ? 'disabled' : ''} data-action="switch-cli">Switch CLI Account</button>
           ${
-            selfMember && currentState.activeAccountKey
-              ? `<button class="btn" data-vis-mem="${escapeHtml(selfMember.id)}" data-vis-acct="${escapeHtml(currentState.activeAccountKey)}" data-vis-hide="1">👁 Hide ${escapeHtml(currentState.mismatchEmail || 'Account')}</button>`
+            selfMember
+              ? `<button class="btn" data-vis-mem="${escapeHtml(selfMember.id)}" data-vis-acct="" data-vis-hide="1">Hide card</button>`
               : ''
           }
         </div>
@@ -431,32 +466,34 @@ function render() {
 
   root.innerHTML = `
     <div class="head">
-      <div class="title-wrap">
-        <div class="badge-icon">✦</div>
-        <div style="min-width:0;">
-          <div class="room-title">${escapeHtml(room.name || 'Quota Radar')}</div>
-          <div class="room-sub">Code: <b>${escapeHtml(inviteCode)}</b> · ${
-            currentState.roomData?.poolSummary?.distinctPoolCount
-              ? `${currentState.roomData.poolSummary.distinctPoolCount} pool${currentState.roomData.poolSummary.distinctPoolCount === 1 ? '' : 's'} (${currentState.roomData.poolSummary.deduplicatedGemini5hTotalPct}% total 5h)`
-              : `${members.length} member${members.length === 1 ? '' : 's'}`
-          } · ${
+      <div class="brand-col">
+        <div class="brand-line">
+          <div class="brand-mark">${ICONS.radar}</div>
+          <span class="room-title">${escapeHtml(room.name || 'Quota Radar')}</span>
+          ${inviteCode ? `<button class="code-chip" data-copy="${escapeHtml(inviteCode)}" title="Copy invite code">${escapeHtml(inviteCode)}</button>` : ''}
+        </div>
+        <div class="sub-line">
+          ${
             editingMyName
-              ? `<input id="myNameInput" value="${escapeHtml(currentState.myUserName || '')}" maxlength="32" style="width:90px; padding:1px 5px; font-size:11px; border-radius:4px; border:1px solid var(--accent); background:var(--bg); color:var(--text);" /> <button class="icon-btn" data-action="save-my-name">✓</button><button class="icon-btn" data-action="cancel-my-name">✕</button>`
-              : `<span style="cursor:pointer; color:var(--text);" title="Click to edit your personal Used-by name" data-action="edit-my-name">👤 Me: <b>${escapeHtml(currentState.myUserName || 'Member')}</b> ✎</span>`
-          }</div>
+              ? `<input id="myNameInput" class="inline-inp" style="width:92px;" value="${escapeHtml(currentState.myUserName || '')}" maxlength="32" />
+                 <button class="btn btn-primary" style="height:20px;padding:0 6px;font-size:10px;" data-action="save-my-name">Save</button>
+                 <button class="btn" style="height:20px;padding:0 5px;font-size:10px;" data-action="cancel-my-name">Cancel</button>`
+              : `<span class="me-chip" title="Edit your personal Used-by name" data-action="edit-my-name">Operator: <b style="color:var(--fg-secondary);">${escapeHtml(currentState.myUserName || 'Member')}</b></span>`
+          }
         </div>
       </div>
       <div class="btn-row">
-        <button class="btn btn-primary" ${busy ? 'disabled' : ''} data-action="sync">${busy ? 'Syncing...' : '↻ Sync'}</button>
-        <button class="btn" data-action="toggle-invite">+ Invite</button>
-        ${canOpenLinks && room.dashboardUrl ? `<button class="btn" data-action="open-web">🌐 Web</button>` : ''}
-        <button class="btn" data-action="disconnect" title="Switch Room">⇄</button>
+        <button class="btn btn-primary" ${busy ? 'disabled' : ''} data-action="sync">${ICONS.sync}<span>${busy ? 'Syncing' : 'Sync'}</span></button>
+        <button class="btn btn-icon" data-action="toggle-invite" title="Invite">${ICONS.plus}</button>
+        ${canOpenLinks && room.dashboardUrl ? `<button class="btn btn-icon" data-action="open-web" title="Open Web Dashboard">${ICONS.ext}</button>` : ''}
+        <button class="btn btn-icon" data-action="disconnect" title="Switch Room">${ICONS.swap}</button>
       </div>
     </div>
     ${currentState.roomError ? `<div class="err-banner">${escapeHtml(currentState.roomError)}</div>` : ''}
     ${currentState.actionError ? `<div class="err-banner">${escapeHtml(currentState.actionError)}</div>` : ''}
     ${mismatchBannerHtml}
     ${inviteDrawer}
+    ${miniRibbonHtml}
     ${cardsHtml || (hiddenMembers.length === 0 ? renderLocalPreviewCard(currentState.localPreview) : '')}
     ${hiddenSectionHtml}
   `;
@@ -464,20 +501,26 @@ function render() {
 }
 
 function bindEvents() {
-  document.querySelectorAll('[data-sel-acct]').forEach((btn) => {
+  document.querySelectorAll('[data-open-menu]').forEach((btn) => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      const id = btn.getAttribute('data-open-menu') || '';
+      openMenuMemberId = openMenuMemberId === id ? '' : id;
+      render();
+    };
+  });
+
+  document.querySelectorAll('[data-sort]').forEach((btn) => {
     btn.onclick = () => {
-      const memId = btn.getAttribute('data-sel-mem');
-      const acctKey = btn.getAttribute('data-sel-acct');
-      if (memId && acctKey) {
-        selectedAcctByMember[memId] = acctKey;
-        render();
-      }
+      sortMode = btn.getAttribute('data-sort') || 'best5h';
+      render();
     };
   });
 
   document.querySelectorAll('[data-cycle-plan]').forEach((el) => {
     el.onclick = async (ev) => {
       ev.stopPropagation();
+      openMenuMemberId = '';
       const memberId = el.getAttribute('data-cycle-plan') || '';
       const cur = el.getAttribute('data-cur-plan') || '';
       const order = ['', 'Ultra', 'Pro', 'Free'];
@@ -491,7 +534,7 @@ function bindEvents() {
         if (res?.structuredContent) {
           currentState = res.structuredContent;
           lastStateMs = Date.now();
-          showToast(`Plan badge: ${next || 'Auto'}`);
+          showToast(`Plan: ${next || 'Auto'}`);
           render();
         }
       } catch {}
@@ -501,6 +544,7 @@ function bindEvents() {
   document.querySelectorAll('[data-start-rename]').forEach((el) => {
     el.onclick = (ev) => {
       ev.stopPropagation();
+      openMenuMemberId = '';
       renamingMemberId = el.getAttribute('data-start-rename') || '';
       render();
       const inp = document.getElementById('renameInput');
@@ -550,19 +594,10 @@ function bindEvents() {
     };
   });
 
-  document.querySelectorAll('[data-toggle-hid-accts]').forEach((btn) => {
-    btn.onclick = () => {
-      const memId = btn.getAttribute('data-toggle-hid-accts');
-      if (memId) {
-        showHiddenAcctsByMember[memId] = !showHiddenAcctsByMember[memId];
-        render();
-      }
-    };
-  });
-
   document.querySelectorAll('[data-vis-mem]').forEach((el) => {
     el.onclick = async (ev) => {
       ev.stopPropagation();
+      openMenuMemberId = '';
       const memberId = el.getAttribute('data-vis-mem') || '';
       const accountKey = el.getAttribute('data-vis-acct') || '';
       const hidden = el.getAttribute('data-vis-hide') === '1';
@@ -575,32 +610,7 @@ function bindEvents() {
         if (res?.structuredContent) {
           currentState = res.structuredContent;
           lastStateMs = Date.now();
-          if (hidden && accountKey && selectedAcctByMember[memberId] === accountKey) {
-            delete selectedAcctByMember[memberId];
-          }
-          showToast(hidden ? 'Hidden from room view' : 'Restored to room view');
-          render();
-        }
-      } catch {}
-    };
-  });
-
-  document.querySelectorAll('[data-rm-acct]').forEach((el) => {
-    el.onclick = async (ev) => {
-      ev.stopPropagation();
-      const memberId = el.getAttribute('data-rm-mem');
-      const accountKey = el.getAttribute('data-rm-acct');
-      if (!memberId || !accountKey) return;
-      try {
-        const res = await app.callServerTool({
-          name: 'app_remove_account',
-          arguments: { memberId, accountKey },
-        });
-        if (res?.structuredContent) {
-          currentState = res.structuredContent;
-          lastStateMs = Date.now();
-          delete selectedAcctByMember[memberId];
-          showToast('Removed account tab');
+          showToast(hidden ? 'Hidden from room' : 'Restored to room');
           render();
         }
       } catch {}
@@ -610,13 +620,14 @@ function bindEvents() {
   document.querySelectorAll('[data-copy]').forEach((el) => {
     el.onclick = () => {
       const text = el.getAttribute('data-copy') || '';
-      navigator.clipboard?.writeText(text).then(() => showToast('Copied!'));
+      navigator.clipboard?.writeText(text).then(() => showToast('Copied'));
     };
   });
 
   document.querySelectorAll('[data-action]').forEach((btn) => {
     btn.onclick = async () => {
       const act = btn.getAttribute('data-action');
+      openMenuMemberId = '';
       if (act === 'tab-join') {
         setupTab = 'join';
         render();
@@ -653,7 +664,7 @@ function bindEvents() {
             if (res?.structuredContent) {
               currentState = res.structuredContent;
               lastStateMs = Date.now();
-              showToast(`Saved: Used by ${val}`);
+              showToast(`Operator: ${val}`);
             }
           } catch {}
         }
@@ -670,9 +681,9 @@ function bindEvents() {
             currentState = res.structuredContent;
             lastStateMs = Date.now();
           }
-          showToast('Opened CLI login window — sign in & /exit to sync!');
+          showToast('CLI sign-in opened — sign in & /exit');
         } catch {
-          showToast('Could not launch CLI switch');
+          showToast('Failed to open CLI sign-in');
         }
         busy = false;
         render();
@@ -687,9 +698,9 @@ function bindEvents() {
           if (res?.structuredContent) {
             currentState = res.structuredContent;
             lastStateMs = Date.now();
-            showToast('Synced latest usage!');
+            showToast('Synced');
           }
-        } catch (e) {
+        } catch {
           showToast('Sync failed');
         }
         busy = false;
@@ -755,10 +766,8 @@ function bindEvents() {
 function applyThemeContext(ctx) {
   if (!ctx) return;
   if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
 }
 
-// Register all handlers BEFORE connect() per mcp-app-development guidelines
 app.ontoolinput = () => {};
 app.ontoolresult = (result) => {
   if (result?.structuredContent) {
@@ -775,7 +784,6 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
   const caps = app.getHostCapabilities();
   canOpenLinks = Boolean(caps?.openLinks);
 
-  // Fallback load if entrypoint didn't push structuredContent yet
   setTimeout(async () => {
     if (!currentState) {
       try {
@@ -789,9 +797,8 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
     }
   }, 500);
 
-  // Poll room state every 30s while open
   setInterval(async () => {
-    if (!busy && !renamingMemberId && !editingMyName && currentState?.configured) {
+    if (!busy && !openMenuMemberId && !renamingMemberId && !editingMyName && currentState?.configured) {
       try {
         const res = await app.callServerTool({ name: 'app_get_state', arguments: {} });
         if (res?.structuredContent) {
@@ -803,9 +810,8 @@ app.onhostcontextchanged = (ctx) => applyThemeContext(ctx);
     }
   }, 30000);
 
-  // Live 1s countdown tick
   setInterval(() => {
-    if (!busy && !renamingMemberId && !editingMyName && currentState?.configured) {
+    if (!busy && !openMenuMemberId && !renamingMemberId && !editingMyName && currentState?.configured) {
       render();
     }
   }, 1000);
