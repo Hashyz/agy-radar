@@ -577,6 +577,14 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         ? body.accountKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
         : '';
 
+    // Server-side guard: never overwrite an anchored account card if caller failed to supply accountKey
+    if (!rawAccountKey && member.active_account_key) {
+      return jsonResponse(
+        { ok: false, error: 'Missing accountKey; skipping unverified push to protect card state.' },
+        400
+      );
+    }
+
     let targetMember: MemberRow = member;
     if (rawAccountKey) {
       // 1. Freeze any other card previously driven by this device if switching to a different Google account
