@@ -179,6 +179,7 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     mismatchEmail: saved.mismatchEmail || '',
     autoSyncEnabled: saved.autoSyncEnabled !== false,
     lastPushedAt: saved.lastPushedAt || 0,
+    lastHookPushedAt: saved.lastHookPushedAt || 0,
   };
 }
 
@@ -499,7 +500,8 @@ export async function collectAndPushUsage(options = {}) {
         local,
       };
     }
-    const trigger = options.trigger === 'prompt' ? 'prompt' : 'poll';
+    const validTriggers = new Set(['prompt', 'manual', 'login', 'poll']);
+    const trigger = validTriggers.has(options.trigger) ? options.trigger : 'poll';
 
     let pushRes;
     try {
@@ -535,6 +537,8 @@ export async function collectAndPushUsage(options = {}) {
     }
 
     const mismatchFlag = Boolean(data.cliAccountMismatch);
+    const accountChanged = Boolean(effectiveAccountKey && effectiveAccountKey !== cfg.accountKey);
+    const nowMs = Date.now();
     writeConfig(
       {
         lastModel: mismatchFlag ? cfg.lastModel : formattedModel,
@@ -544,7 +548,13 @@ export async function collectAndPushUsage(options = {}) {
         creditsCheckedAt: local.creditsCheckedAt || cfg.creditsCheckedAt || 0,
         cliAccountMismatch: mismatchFlag,
         mismatchEmail: mismatchFlag ? effectiveMaskedEmail : '',
-        lastPushedAt: Date.now(),
+        lastPushedAt: nowMs,
+        lastHookPushedAt:
+          accountChanged || mismatchFlag
+            ? 0
+            : trigger === 'prompt'
+            ? nowMs
+            : cfg.lastHookPushedAt || 0,
         roomName: data.room?.name || cfg.roomName,
         inviteCode: data.room?.inviteCode || cfg.inviteCode,
         viewToken: data.room?.viewToken || cfg.viewToken,
@@ -592,6 +602,7 @@ export async function switchCliAccount(pluginRoot = DEFAULT_PLUGIN_ROOT) {
       mismatchEmail: '',
       creditsCheckedAt: 0,
       lastPushedAt: 0,
+      lastHookPushedAt: 0,
     },
     pluginRoot
   );
@@ -613,7 +624,7 @@ export async function switchCliAccount(pluginRoot = DEFAULT_PLUGIN_ROOT) {
       'echo.',
       'echo  [+] Syncing new account to Antigravity Quota Radar...',
       `set "NODE_USE_ENV_PROXY=1"`,
-      `${quoteBatchArg(process.execPath)} ${quoteBatchArg(collectorPath)} --push --include-credits`,
+      `${quoteBatchArg(process.execPath)} ${quoteBatchArg(collectorPath)} --push --trigger=login --include-credits`,
       'echo.',
       'echo  [OK] Account synced! Closing in 2 seconds...',
       'timeout /t 2 >nul',
@@ -628,7 +639,7 @@ export async function switchCliAccount(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     const shPath = path.join(os.tmpdir(), `agy-radar-login-${Date.now()}.command`);
     fs.writeFileSync(
       shPath,
-      `#!/bin/sh\necho "Sign in with your active Google account below, then type /exit to sync Quota Radar."\n"${agyBin}"\nNODE_USE_ENV_PROXY=1 "${process.execPath}" "${collectorPath}" --push --include-credits\nrm -f "${shPath}"\n`,
+      `#!/bin/sh\necho "Sign in with your active Google account below, then type /exit to sync Quota Radar."\n"${agyBin}"\nNODE_USE_ENV_PROXY=1 "${process.execPath}" "${collectorPath}" --push --trigger=login --include-credits\nrm -f "${shPath}"\n`,
       { mode: 0o700 }
     );
     await execFileAsync('open', [shPath]).catch(() => {});

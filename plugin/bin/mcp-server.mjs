@@ -17122,7 +17122,12 @@ async function buildAppState({ forceSync = false, initialOpen = false } = {}) {
   let cfg = readConfig(pluginRoot);
   const configured = Boolean(cfg.serverUrl && cfg.memberToken);
   if (configured && forceSync) {
-    await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true }).catch(() => {
+    await collectAndPushUsage({
+      pluginRoot,
+      includeCredits: true,
+      forceLock: true,
+      trigger: "manual"
+    }).catch(() => {
     });
     cfg = readConfig(pluginRoot);
   } else if (configured && initialOpen && cfg.autoSyncEnabled !== false && !isBundleOutdatedOnDisk() && Date.now() - (cfg.lastPushedAt || 0) > 5 * 60 * 1e3) {
@@ -17509,7 +17514,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     };
   }
   if (name === "sync_my_usage") {
-    await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true });
+    await collectAndPushUsage({
+      pluginRoot,
+      includeCredits: true,
+      forceLock: true,
+      trigger: "manual"
+    });
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: formatMarkdownSummary(state) }],
@@ -17563,7 +17573,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         },
         pluginRoot
       );
-      await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true });
+      await collectAndPushUsage({
+        pluginRoot,
+        includeCredits: true,
+        forceLock: true,
+        trigger: "login"
+      });
       const state = await buildAppState({ forceSync: false });
       return {
         content: [{ type: "text", text: `Created room ${data.room.name} (${data.room.inviteCode}).` }],
@@ -17616,7 +17631,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         },
         pluginRoot
       );
-      await collectAndPushUsage({ pluginRoot, includeCredits: true, forceLock: true });
+      await collectAndPushUsage({
+        pluginRoot,
+        includeCredits: true,
+        forceLock: true,
+        trigger: "login"
+      });
       const state = await buildAppState({ forceSync: false });
       return {
         content: [{ type: "text", text: `Joined room ${data.room.name} (${data.room.inviteCode}).` }],
@@ -17748,7 +17768,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const clean = String(args.userName || "").trim().slice(0, 40);
     if (clean) {
       writeConfig({ userName: clean, displayName: clean }, pluginRoot);
-      collectAndPushUsage({ pluginRoot, includeCredits: false }).catch(() => {
+      await collectAndPushUsage({
+        pluginRoot,
+        includeCredits: false,
+        forceLock: true,
+        trigger: "manual"
+      }).catch(() => {
       });
     }
     const state = await buildAppState({ forceSync: false });

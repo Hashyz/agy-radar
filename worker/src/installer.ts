@@ -250,7 +250,7 @@ fs.writeFileSync(
 
     Write-Host "  [3/3] Syncing your live Antigravity quota & credits..." -ForegroundColor Cyan
     try {
-      & $NodeExe (Join-Path $PluginDir "bin\\collector.mjs") --push
+      & $NodeExe (Join-Path $PluginDir "bin\\collector.mjs") --push --trigger=login
     } catch {
       Write-Host "  (Initial sync skipped - will sync automatically on your next Antigravity turn.)" -ForegroundColor DarkYellow
     }
@@ -387,7 +387,7 @@ const fs = require("fs");
 '
 
 printf "  [3/3] Syncing your live Antigravity quota & credits...\\n"
-NODE_USE_ENV_PROXY=1 node "$PLUGIN_DIR/bin/collector.mjs" --push || printf "  (Initial sync skipped - will sync automatically on your next Antigravity turn.)\\n"
+NODE_USE_ENV_PROXY=1 node "$PLUGIN_DIR/bin/collector.mjs" --push --trigger=login || printf "  (Initial sync skipped - will sync automatically on your next Antigravity turn.)\\n"
 
 printf "\\n  [OK] Installed! Open Antigravity -> Side Pane (+) -> Quota Radar anytime.\\n\\n"
 `;

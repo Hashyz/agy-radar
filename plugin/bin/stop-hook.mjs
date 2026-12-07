@@ -27,7 +27,8 @@ function isSyncAlreadyRunningOrFresh(cfg) {
   if (!cfg || !cfg.serverUrl || !cfg.memberToken) return true;
   if (cfg.autoSyncEnabled === false) return true;
   const now = Date.now();
-  if (cfg.lastPushedAt && now - cfg.lastPushedAt < HOOK_COOLDOWN_MS) {
+  // Only throttle against recent prompt-hook pushes (never block first prompt after manual Sync, login, or CLI mismatch)
+  if (!cfg.cliAccountMismatch && cfg.lastHookPushedAt && now - cfg.lastHookPushedAt < HOOK_COOLDOWN_MS) {
     return true;
   }
   try {

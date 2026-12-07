@@ -655,6 +655,25 @@ export function handleDashboardHtml(): Response {
       color: #fcd34d;
       margin-bottom: 12px;
     }
+    .mismatch-note {
+      font-size: 11px;
+      line-height: 1.4;
+      padding: 6px 9px;
+      border-radius: 5px;
+      background: rgba(245, 158, 11, 0.06);
+      border: 1px dashed rgba(245, 158, 11, 0.34);
+      color: #fde68a;
+      margin-top: -6px;
+      margin-bottom: 12px;
+    }
+    .mismatch-note code {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      background: rgba(9, 9, 11, 0.65);
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: #fef3c7;
+    }
 
     /* Quota Progress Sections with Liquid Shimmer */
     .q-section { margin-bottom: 12px; }
@@ -2200,6 +2219,15 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }
 
+        let mismatchNoteHtml = '';
+        const isMismatch = Boolean(m.isCliMismatch || (selectedAcct && selectedAcct.syncState === 'mismatch'));
+        if (m.hasSynced && isMismatch && !isAcctActive) {
+          const mWho = m.cliMismatchBy || (lastUser && lastUser.name) || 'Operator';
+          mismatchNoteHtml = '<div class="mismatch-note">' +
+            '<b>' + escapeHtml(mWho) + '</b> switched IDE account · click <code>Switch CLI Account</code> in IDE side panel' +
+          '</div>';
+        }
+
         let sharedNoteHtml = '';
         if (m.hasSynced && poolInfo && poolInfo.status === 'shared') {
           const burnParts = (poolInfo.sharedBurnBreakdown || []).map(b =>
@@ -2273,6 +2301,7 @@ export function handleDashboardHtml(): Response {
             '</div>' +
           '</div>' +
           metaHtml +
+          mismatchNoteHtml +
           sharedNoteHtml +
           sectionsHtml +
           '<div class="card-foot">' +
@@ -3530,6 +3559,20 @@ export function handleDashboardHtml(): Response {
         document.getElementById('landingView').style.display = 'grid';
         window.updateSpotlightCoordinates();
       }
+
+      function refreshOnFocusIfStale() {
+        if (
+          !document.hidden &&
+          activeRoomCode &&
+          !openMenuMemberId &&
+          !renamingMemberId &&
+          Date.now() - lastFetchClientMs > 2500
+        ) {
+          refreshRoom(false);
+        }
+      }
+      document.addEventListener('visibilitychange', refreshOnFocusIfStale);
+      window.addEventListener('focus', refreshOnFocusIfStale);
 
       pollTimer = setInterval(() => {
         if (activeRoomCode && !openMenuMemberId && !renamingMemberId) refreshRoom(false);

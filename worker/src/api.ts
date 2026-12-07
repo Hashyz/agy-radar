@@ -663,6 +663,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     }
 
     let targetMember: MemberRow = member;
+    let deviceSwitchedFromOtherCard = false;
     if (rawAccountKey) {
       // 1. Mark this device signed-out on any OTHER card in the room if switching Google accounts
       const allCardsRes = await env.DB.prepare(`SELECT * FROM members WHERE room_id = ?`)
@@ -678,6 +679,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
             row.last_device_member_id === member.id ||
             rowSessions.some((s) => s.deviceKey === deviceKey && s.isSignedIn);
           if (!touched) continue;
+          deviceSwitchedFromOtherCard = true;
 
           const nextRowSessions = rowSessions.map((s) =>
             s.deviceKey === deviceKey ? { ...s, isSignedIn: false } : s
@@ -808,26 +810,55 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         now;
     }
 
-    const syncTrigger = body.trigger === 'poll' ? 'poll' : 'prompt';
-    const cliAccountMismatch = !actuallyUsed && syncTrigger === 'prompt' && prevGroups.length > 0;
+    const syncTrigger: 'prompt' | 'manual' | 'login' | 'poll' =
+      body.trigger === 'login'
+        ? 'login'
+        : body.trigger === 'manual'
+        ? 'manual'
+        : body.trigger === 'poll'
+        ? 'poll'
+        : 'prompt';
+    const isExplicitClaim =
+      syncTrigger === 'login' || syncTrigger === 'manual' || deviceSwitchedFromOtherCard;
+    const cliAccountMismatch =
+      !actuallyUsed && !isExplicitClaim && syncTrigger === 'prompt' && prevGroups.length > 0;
+    const claimedOrUsed = actuallyUsed || isExplicitClaim;
 
-    const nextLastUsedAt = actuallyUsed ? now : fallbackUsedAt || now;
+    const nextLastUsedAt = claimedOrUsed ? now : fallbackUsedAt || now;
     const prevModel = prevAcct?.last_model || targetMember.last_model || '';
-    const nextLastModel = actuallyUsed ? incomingModel || prevModel : prevModel;
+    const nextLastModel = actuallyUsed
+      ? incomingModel || prevModel
+      : isExplicitClaim && incomingModel
+      ? incomingModel
+      : prevModel;
 
-    let nextSyncState: 'active' | 'inactive' | 'logged_out' = 'active';
+    const prevTargetSessions = parseUsedBy(targetMember.used_by_json);
+    const otherOperatorStillActive = prevTargetSessions.some(
+      (s) =>
+        s.deviceKey !== deviceKey &&
+        s.isSignedIn &&
+        s.lastActiveAt > 0 &&
+        now - s.lastActiveAt < ACTIVE_OPERATOR_WINDOW_MS
+    );
+
+    let nextSyncState: 'active' | 'inactive' | 'logged_out' | 'mismatch' = 'active';
     let nextIsActive = 1;
-    if (actuallyUsed) {
+    if (claimedOrUsed) {
       nextSyncState = 'active';
       nextIsActive = 1;
     } else if (cliAccountMismatch) {
-      // Prompt ran in Antigravity IDE, yet 0.0000% moved on this CLI account -> CLI account wasn't used!
-      nextSyncState = 'inactive';
-      nextIsActive = 0;
+      // Prompt ran in Antigravity IDE, yet 0.0000% moved on this CLI account -> IDE switched accounts without switching CLI!
+      if (otherOperatorStillActive) {
+        nextSyncState = 'active';
+        nextIsActive = 1;
+      } else {
+        nextSyncState = 'mismatch';
+        nextIsActive = 0;
+      }
     } else {
       const prevState = prevAcct?.sync_state || targetMember.sync_state || 'active';
-      if (prevState === 'logged_out' || prevState === 'inactive') {
-        nextSyncState = 'inactive';
+      if (prevState === 'logged_out' || prevState === 'inactive' || prevState === 'mismatch') {
+        nextSyncState = prevState as 'logged_out' | 'inactive' | 'mismatch';
         nextIsActive = 0;
       } else if (now - nextLastUsedAt > ACTIVE_OPERATOR_WINDOW_MS) {
         nextSyncState = 'active';
@@ -838,13 +869,18 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       }
     }
 
+    const thisDeviceSignedIn = claimedOrUsed
+      ? true
+      : cliAccountMismatch
+      ? false
+      : nextSyncState === 'active';
+
     const quotasJson = JSON.stringify({ groups: nextGroups });
-    const prevTargetSessions = parseUsedBy(targetMember.used_by_json);
     const nextTargetSessions = upsertUsedBy(prevTargetSessions, {
       deviceKey,
       userName: usedByName,
-      lastActiveAt: actuallyUsed ? now : undefined,
-      isSignedIn: nextSyncState === 'active',
+      lastActiveAt: claimedOrUsed ? now : undefined,
+      isSignedIn: thisDeviceSignedIn,
     });
     const nextUsedByJson = JSON.stringify(nextTargetSessions);
 
@@ -1191,7 +1227,8 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           : (snapLastUsedAt || a.last_synced_at);
         const acctSyncState = a.sync_state || (a.is_active === 1 ? 'active' : 'inactive');
         const acctIsHidden = a.is_hidden === 1;
-        const acctIsNoSync = acctSyncState === 'inactive' || acctSyncState === 'logged_out';
+        const acctIsNoSync =
+          acctSyncState === 'inactive' || acctSyncState === 'logged_out' || acctSyncState === 'mismatch';
         const acctIsActive =
           !acctIsNoSync &&
           acctLastUsedAt > 0 &&
@@ -1231,7 +1268,10 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           ? m.last_used_at
           : (snapLastUsedAt || m.last_synced_at);
       const memSyncState = m.sync_state || 'active';
-      const memIsNoSync = memSyncState === 'inactive' || memSyncState === 'logged_out';
+      const memIsNoSync =
+        memSyncState === 'inactive' || memSyncState === 'logged_out' || memSyncState === 'mismatch';
+      const isCliMismatch =
+        memSyncState === 'mismatch' || accounts.some((a) => a.syncState === 'mismatch');
       const memIsHidden = m.is_hidden === 1;
       const visibleAccounts = accounts.filter((a) => !a.isHidden);
       const allAcctsHidden = accounts.length > 0 && visibleAccounts.length === 0;
@@ -1275,6 +1315,8 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         lastUsedAt: memLastUsedAt,
         syncState: memSyncState,
         isNoSync: memIsNoSync,
+        isCliMismatch,
+        cliMismatchBy: isCliMismatch ? (lastUser?.name || '') : '',
         isHidden: memIsHidden,
         effectiveHidden,
         planOverride: m.plan_override || '',
