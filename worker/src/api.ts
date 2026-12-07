@@ -57,6 +57,9 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       remaining_credits INTEGER NOT NULL DEFAULT 0,
       quotas_json TEXT NOT NULL DEFAULT '{}',
       last_synced_at INTEGER NOT NULL,
+      last_used_at INTEGER NOT NULL DEFAULT 0,
+      sync_state TEXT NOT NULL DEFAULT 'active',
+      is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
     )`,
@@ -71,7 +74,10 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       remaining_credits INTEGER NOT NULL DEFAULT 0,
       quotas_json TEXT NOT NULL DEFAULT '{}',
       last_synced_at INTEGER NOT NULL,
+      last_used_at INTEGER NOT NULL DEFAULT 0,
+      sync_state TEXT NOT NULL DEFAULT 'active',
       is_active INTEGER NOT NULL DEFAULT 1,
+      is_hidden INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
     )`,
     `CREATE INDEX IF NOT EXISTS idx_member_accounts_room ON member_accounts(room_id)`,
@@ -100,9 +106,15 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   ];
 
   await db.batch(statements.map((sql) => db.prepare(sql)));
-  // Auto-migrate existing D1 members table if created before multi-account support
+  // Auto-migrate existing D1 tables smoothly with zero data loss
   await db.prepare(`ALTER TABLE members ADD COLUMN masked_email TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN active_account_key TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE member_accounts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE member_accounts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE member_accounts ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE usage_snapshots ADD COLUMN sync_trigger TEXT NOT NULL DEFAULT 'prompt'`).run().catch(() => {});
   schemaInitialized = true;
 }
@@ -314,6 +326,61 @@ function computeBurnRate(
   };
 }
 
+function didQuotaBurn(prevGroups: QuotaGroup[], nextGroups: QuotaGroup[]): boolean {
+  if (!prevGroups || prevGroups.length === 0) return nextGroups.length > 0;
+  const prevMap = new Map<string, QuotaBucket>();
+  for (const g of prevGroups) {
+    for (const b of g.buckets || []) {
+      prevMap.set(`${b.id || g.name}:${b.window}`, b);
+    }
+  }
+  if (prevMap.size === 0) return nextGroups.length > 0;
+
+  for (const g of nextGroups) {
+    for (const b of g.buckets || []) {
+      const key = `${b.id || g.name}:${b.window}`;
+      const prev = prevMap.get(key);
+      if (!prev) return true;
+      const currFrac = b.remaining_fraction ?? 1;
+      const prevFrac = prev.remaining_fraction ?? 1;
+      // Quota decreased -> account actively burned tokens
+      if (currFrac < prevFrac - 0.00001) {
+        return true;
+      }
+      // A new active cooldown window started (not a passive reset to 1970-01-01 / 100%)
+      const currResetMs = Date.parse(b.reset_time || '');
+      if (
+        (b.reset_time || '') !== (prev.reset_time || '') &&
+        !isNaN(currResetMs) &&
+        currResetMs > 86400000 &&
+        currFrac < 0.99999
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function inferLastUsedFromSnapshots(snapshots: SnapshotRow[]): number {
+  if (!snapshots || snapshots.length === 0) return 0;
+  let lastMovedAt = snapshots[0].recorded_at;
+  for (let i = 1; i < snapshots.length; i++) {
+    const prev = snapshots[i - 1];
+    const curr = snapshots[i];
+    const moved =
+      Math.abs((curr.gemini_5h ?? 1) - (prev.gemini_5h ?? 1)) > 0.0005 ||
+      Math.abs((curr.gemini_weekly ?? 1) - (prev.gemini_weekly ?? 1)) > 0.0005 ||
+      Math.abs((curr.claude_5h ?? 1) - (prev.claude_5h ?? 1)) > 0.0005 ||
+      Math.abs((curr.claude_weekly ?? 1) - (prev.claude_weekly ?? 1)) > 0.0005 ||
+      curr.remaining_credits !== prev.remaining_credits;
+    if (moved) {
+      lastMovedAt = curr.recorded_at;
+    }
+  }
+  return lastMovedAt;
+}
+
 export async function handleApiRequest(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -460,6 +527,30 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       return jsonResponse({ ok: false, error: 'Room no longer exists.' }, 404);
     }
 
+    if (body.loggedOut === true || body.trigger === 'logout') {
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE members SET sync_state = 'logged_out' WHERE id = ?`).bind(member.id),
+        env.DB.prepare(
+          `UPDATE member_accounts SET is_active = 0, sync_state = 'logged_out' WHERE member_id = ?`
+        ).bind(member.id),
+      ]);
+      return jsonResponse({
+        ok: true,
+        loggedOut: true,
+        syncState: 'logged_out',
+        syncedAt: now,
+        memberId: member.id,
+        displayName: member.display_name,
+        room: {
+          id: room.id,
+          name: room.name,
+          inviteCode: room.invite_code,
+          viewToken: room.view_token,
+          dashboardUrl: `${origin}/?room=${encodeURIComponent(room.view_token)}`,
+        },
+      });
+    }
+
     const rawMaskedEmail =
       typeof body.maskedEmail === 'string'
         ? body.maskedEmail.trim().replace(/[^a-zA-Z0-9._*+-]/g, '').slice(0, 24)
@@ -473,10 +564,11 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const accountKey = rawAccountKey || member.active_account_key || '';
 
     let prevGroups: QuotaGroup[] = [];
+    let prevAcct: MemberAccountRow | null = null;
     if (accountKey) {
-      const prevAcct = await env.DB.prepare(`SELECT quotas_json FROM member_accounts WHERE id = ?`)
+      prevAcct = await env.DB.prepare(`SELECT * FROM member_accounts WHERE id = ?`)
         .bind(`${member.id}:${accountKey}`)
-        .first<{ quotas_json: string }>();
+        .first<MemberAccountRow>();
       if (prevAcct?.quotas_json) {
         try {
           const parsedPrev = JSON.parse(prevAcct.quotas_json);
@@ -492,23 +584,84 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     const groups = sanitizeGroups(body.groups);
     const nextGroups = groups.length > 0 ? groups : prevGroups;
-    const lastModel =
+    const incomingModel =
       typeof body.lastModel === 'string' && body.lastModel.trim()
         ? body.lastModel.trim().slice(0, 80)
-        : member.last_model;
+        : '';
     const remainingCredits =
       typeof body.remainingCredits === 'number' && !isNaN(body.remainingCredits)
         ? Math.max(0, Math.round(body.remainingCredits))
-        : member.remaining_credits;
+        : prevAcct?.remaining_credits ?? member.remaining_credits;
+
+    const quotaMoved = didQuotaBurn(prevGroups, nextGroups);
+    const creditsMoved = prevAcct
+      ? remainingCredits !== prevAcct.remaining_credits
+      : prevGroups.length === 0;
+    const actuallyUsed = quotaMoved || creditsMoved;
+
+    // Backfill historical last_used_at from snapshots if migrating an older account row
+    let fallbackUsedAt = prevAcct?.last_used_at || member.last_used_at || 0;
+    if (!fallbackUsedAt && prevGroups.length > 0) {
+      const histRes = await env.DB.prepare(
+        `SELECT * FROM usage_snapshots WHERE member_id = ? ORDER BY recorded_at ASC`
+      )
+        .bind(member.id)
+        .all<SnapshotRow>();
+      fallbackUsedAt =
+        inferLastUsedFromSnapshots(histRes.results || []) ||
+        prevAcct?.last_synced_at ||
+        member.last_synced_at ||
+        now;
+    }
+
+    const syncTrigger = body.trigger === 'poll' ? 'poll' : 'prompt';
+    const cliAccountMismatch = !actuallyUsed && syncTrigger === 'prompt' && prevGroups.length > 0;
+
+    const nextLastUsedAt = actuallyUsed ? now : fallbackUsedAt || now;
+    const prevModel = prevAcct?.last_model || member.last_model || '';
+    const nextLastModel = actuallyUsed ? incomingModel || prevModel : prevModel;
+
+    let nextSyncState: 'active' | 'inactive' | 'logged_out' = 'active';
+    let nextIsActive = 1;
+    if (actuallyUsed) {
+      nextSyncState = 'active';
+      nextIsActive = 1;
+    } else if (cliAccountMismatch) {
+      // Prompt ran in Antigravity IDE, yet 0.0000% moved on this CLI account -> CLI account wasn't used!
+      nextSyncState = 'inactive';
+      nextIsActive = 0;
+    } else {
+      const prevState = prevAcct?.sync_state || member.sync_state || 'active';
+      if (prevState === 'logged_out' || prevState === 'inactive') {
+        nextSyncState = 'inactive';
+        nextIsActive = 0;
+      } else if (now - nextLastUsedAt > 30 * 60 * 1000) {
+        nextSyncState = 'inactive';
+        nextIsActive = 0;
+      } else {
+        nextSyncState = 'active';
+        nextIsActive = 1;
+      }
+    }
 
     const quotasJson = JSON.stringify({ groups: nextGroups });
 
     await env.DB.prepare(
       `UPDATE members
-       SET last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?
+       SET last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?
        WHERE id = ?`
     )
-      .bind(lastModel, maskedEmail, accountKey, remainingCredits, quotasJson, now, member.id)
+      .bind(
+        nextLastModel,
+        maskedEmail,
+        accountKey,
+        remainingCredits,
+        quotasJson,
+        now,
+        nextLastUsedAt,
+        nextSyncState,
+        member.id
+      )
       .run();
 
     if (accountKey && maskedEmail && nextGroups.length > 0) {
@@ -517,30 +670,35 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         env.DB.prepare(`UPDATE member_accounts SET is_active = 0 WHERE member_id = ?`).bind(member.id),
         env.DB.prepare(
           `INSERT INTO member_accounts
-           (id, member_id, room_id, account_key, masked_email, last_model, remaining_credits, quotas_json, last_synced_at, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+           (id, member_id, room_id, account_key, masked_email, last_model, remaining_credits, quotas_json, last_synced_at, last_used_at, sync_state, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO UPDATE SET
              masked_email = excluded.masked_email,
-             last_model = CASE WHEN excluded.last_model != '' THEN excluded.last_model ELSE member_accounts.last_model END,
+             last_model = excluded.last_model,
              remaining_credits = excluded.remaining_credits,
              quotas_json = excluded.quotas_json,
              last_synced_at = excluded.last_synced_at,
-             is_active = 1`
+             last_used_at = excluded.last_used_at,
+             sync_state = excluded.sync_state,
+             is_active = excluded.is_active`
         ).bind(
           acctRowId,
           member.id,
           room.id,
           accountKey,
           maskedEmail,
-          lastModel,
+          nextLastModel,
           remainingCredits,
           quotasJson,
-          now
+          now,
+          nextLastUsedAt,
+          nextSyncState,
+          nextIsActive
         ),
       ]);
     }
 
-    // Decide whether to record a historical snapshot (max every 10 mins OR >= 1% change OR credit change)
+    // Only record a historical snapshot when quota/credits actually moved (or initial baseline)
     const fracs = extractBucketFractions(nextGroups);
     const lastSnap = await env.DB.prepare(
       `SELECT * FROM usage_snapshots WHERE member_id = ? ORDER BY recorded_at DESC LIMIT 1`
@@ -550,14 +708,11 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     const changedSignificantly =
       !lastSnap ||
-      now - lastSnap.recorded_at >= 10 * 60 * 1000 ||
-      Math.abs((fracs.gemini5h ?? 1) - (lastSnap.gemini_5h ?? 1)) >= 0.01 ||
-      Math.abs((fracs.geminiWeekly ?? 1) - (lastSnap.gemini_weekly ?? 1)) >= 0.01 ||
-      Math.abs((fracs.claude5h ?? 1) - (lastSnap.claude_5h ?? 1)) >= 0.01 ||
-      Math.abs((fracs.claudeWeekly ?? 1) - (lastSnap.claude_weekly ?? 1)) >= 0.01 ||
+      Math.abs((fracs.gemini5h ?? 1) - (lastSnap.gemini_5h ?? 1)) >= 0.005 ||
+      Math.abs((fracs.geminiWeekly ?? 1) - (lastSnap.gemini_weekly ?? 1)) >= 0.005 ||
+      Math.abs((fracs.claude5h ?? 1) - (lastSnap.claude_5h ?? 1)) >= 0.005 ||
+      Math.abs((fracs.claudeWeekly ?? 1) - (lastSnap.claude_weekly ?? 1)) >= 0.005 ||
       remainingCredits !== lastSnap.remaining_credits;
-
-    const syncTrigger = body.trigger === 'poll' ? 'poll' : 'prompt';
 
     if (changedSignificantly && nextGroups.length > 0) {
       await env.DB.prepare(
@@ -586,6 +741,10 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     return jsonResponse({
       ok: true,
       syncedAt: now,
+      lastUsedAt: nextLastUsedAt,
+      syncState: nextSyncState,
+      cliAccountMismatch,
+      maskedEmail,
       memberId: member.id,
       displayName: member.display_name,
       room: {
@@ -719,6 +878,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       );
 
       const rawMemberAccts = acctsByMember.get(m.id) || [];
+      const snapLastUsedAt = inferLastUsedFromSnapshots(memberSnaps);
       const labelCounts = new Map<string, number>();
       for (const a of rawMemberAccts) {
         labelCounts.set(a.masked_email, (labelCounts.get(a.masked_email) || 0) + 1);
@@ -753,13 +913,28 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           displayEmail = `${a.masked_email} #${nextIdx}`;
         }
 
+        const acctLastUsedAt = a.last_used_at && a.last_used_at > 0
+          ? a.last_used_at
+          : (snapLastUsedAt || a.last_synced_at);
+        const acctSyncState = a.sync_state || (a.is_active === 1 ? 'active' : 'inactive');
+        const acctIsHidden = a.is_hidden === 1;
+        const acctIsActive =
+          a.is_active === 1 &&
+          acctSyncState === 'active' &&
+          acctLastUsedAt > 0 &&
+          now - acctLastUsedAt < 15 * 60 * 1000;
+
         return {
           accountKey: a.account_key,
           maskedEmail: displayEmail,
-          isActive: a.is_active === 1,
+          isActive: acctIsActive,
+          isCurrentCli: a.is_active === 1 && acctSyncState !== 'logged_out',
+          syncState: acctSyncState,
+          isHidden: acctIsHidden,
           lastModel: a.last_model,
           remainingCredits: a.remaining_credits,
           lastSyncedAt: a.last_synced_at,
+          lastUsedAt: acctLastUsedAt,
           groups: aEffGroups,
           summary: {
             gemini5h: aFracs.gemini5h,
@@ -774,6 +949,21 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         };
       });
 
+      const memLastUsedAt =
+        m.last_used_at && m.last_used_at > 0
+          ? m.last_used_at
+          : (snapLastUsedAt || m.last_synced_at);
+      const memSyncState = m.sync_state || 'active';
+      const memIsHidden = m.is_hidden === 1;
+      const visibleAccounts = accounts.filter((a) => !a.isHidden);
+      const allAcctsHidden = accounts.length > 0 && visibleAccounts.length === 0;
+      const effectiveHidden = memIsHidden || allAcctsHidden;
+      const isOnline =
+        !effectiveHidden &&
+        (accounts.length > 0
+          ? visibleAccounts.some((a) => a.isActive)
+          : memSyncState === 'active' && memLastUsedAt > 0 && now - memLastUsedAt < 15 * 60 * 1000);
+
       return {
         id: m.id,
         isSelf: m.id === callerMemberId,
@@ -784,8 +974,12 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         lastModel: m.last_model,
         remainingCredits: m.remaining_credits,
         lastSyncedAt: m.last_synced_at,
+        lastUsedAt: memLastUsedAt,
+        syncState: memSyncState,
+        isHidden: memIsHidden,
+        effectiveHidden,
         hasSynced: m.last_synced_at > 0,
-        isOnline: m.last_synced_at > 0 && now - m.last_synced_at < 12 * 60 * 1000,
+        isOnline,
         groups: effectiveGroups,
         accounts,
         summary: {
@@ -803,18 +997,20 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       };
     });
 
-    // Run Shared vs Independent Pool Fingerprinting & Per-Member Burn Attribution
+    // Run Shared vs Independent Pool Fingerprinting & Per-Member Burn Attribution (excluding hidden accounts from active room total)
     const poolInputs: PoolEntityInput[] = [];
     for (const m of members) {
+      if (m.isHidden) continue;
       if (m.accounts && m.accounts.length > 0) {
         for (const a of m.accounts) {
+          if (a.isHidden) continue;
           poolInputs.push({
             entityId: `${m.id}:${a.accountKey}`,
             memberId: m.id,
             displayName: m.displayName,
             maskedEmail: a.maskedEmail,
             hasSynced: m.hasSynced,
-            lastSyncedAt: a.lastSyncedAt,
+            lastSyncedAt: a.lastUsedAt || a.lastSyncedAt,
             remainingCredits: a.remainingCredits,
             groups: a.groups,
           });
@@ -826,7 +1022,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           displayName: m.displayName,
           maskedEmail: m.maskedEmail || '',
           hasSynced: m.hasSynced,
-          lastSyncedAt: m.lastSyncedAt,
+          lastSyncedAt: m.lastUsedAt || m.lastSyncedAt,
           remainingCredits: m.remainingCredits,
           groups: m.groups,
         });
@@ -1063,6 +1259,67 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       .run();
 
     return jsonResponse({ ok: true });
+  }
+
+  // POST /api/rooms/visibility (toggle room-wide hide/unhide on an account or member card)
+  if (path === '/api/rooms/visibility' && request.method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const rawCode = String(body.code || body.inviteCode || '').trim();
+    const targetMemberId = String(body.memberId || '').trim();
+    const targetAccountKey = typeof body.accountKey === 'string' ? body.accountKey.trim() : '';
+    const hiddenFlag = body.hidden ? 1 : 0;
+    const memberToken = extractBearerToken(request, body);
+
+    let room: RoomRow | null = null;
+    if (memberToken) {
+      const tokenHash = await sha256Hex(memberToken);
+      const caller = await env.DB.prepare(`SELECT * FROM members WHERE member_token_hash = ?`)
+        .bind(tokenHash)
+        .first<MemberRow>();
+      if (caller) {
+        room = await env.DB.prepare(`SELECT * FROM rooms WHERE id = ?`)
+          .bind(caller.room_id)
+          .first<RoomRow>();
+      }
+    }
+    if (!room && rawCode) {
+      room = await env.DB.prepare(
+        `SELECT * FROM rooms WHERE UPPER(invite_code) = ? OR view_token = ?`
+      )
+        .bind(rawCode.toUpperCase(), rawCode)
+        .first<RoomRow>();
+    }
+    if (!room || !targetMemberId) {
+      return jsonResponse({ ok: false, error: 'Missing room or memberId.' }, 400);
+    }
+
+    if (targetAccountKey && targetAccountKey !== 'primary') {
+      await env.DB.prepare(
+        `UPDATE member_accounts SET is_hidden = ? WHERE room_id = ? AND member_id = ? AND account_key = ?`
+      )
+        .bind(hiddenFlag, room.id, targetMemberId, targetAccountKey)
+        .run();
+      if (!hiddenFlag) {
+        // Unhiding a child account also unhides the parent member card if it was hidden
+        await env.DB.prepare(`UPDATE members SET is_hidden = 0 WHERE room_id = ? AND id = ?`)
+          .bind(room.id, targetMemberId)
+          .run();
+      }
+    } else {
+      await env.DB.prepare(`UPDATE members SET is_hidden = ? WHERE room_id = ? AND id = ?`)
+        .bind(hiddenFlag, room.id, targetMemberId)
+        .run();
+      if (!hiddenFlag) {
+        // Unhiding a member card whose accounts were all hidden also unhides its accounts
+        await env.DB.prepare(
+          `UPDATE member_accounts SET is_hidden = 0 WHERE room_id = ? AND member_id = ?`
+        )
+          .bind(room.id, targetMemberId)
+          .run();
+      }
+    }
+
+    return jsonResponse({ ok: true, hidden: Boolean(hiddenFlag) });
   }
 
   return jsonResponse({ ok: false, error: `Unknown endpoint: ${path}` }, 404);

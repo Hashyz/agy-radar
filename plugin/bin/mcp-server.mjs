@@ -17049,6 +17049,7 @@ import {
   collectLocalUsage,
   httpJson,
   readConfig,
+  switchCliAccount,
   writeConfig
 } from "./collector.mjs";
 var APP_URI = "ui://agy-radar/app.html";
@@ -17134,6 +17135,9 @@ async function buildAppState({ forceSync = false, initialOpen = false } = {}) {
     configured,
     serverUrl: cfg.serverUrl || "",
     defaultInviteCode: cfg.defaultInviteCode || "",
+    cliAccountMismatch: Boolean(cfg.cliAccountMismatch),
+    mismatchEmail: cfg.mismatchEmail || cfg.maskedEmail || "",
+    activeAccountKey: cfg.accountKey || "",
     profile: configured ? {
       displayName: cfg.displayName,
       roomName: roomData?.room?.name || cfg.roomName,
@@ -17178,24 +17182,31 @@ function formatMarkdownSummary(state) {
     "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |"
   ];
   for (const m of members2) {
+    if (m.effectiveHidden) continue;
     if (!m.hasSynced) {
       lines.push(`| **${m.displayName}** | \u2014 | \u2014 | *(unsynced)* | \u2014 | \u2014 | 0 |`);
       continue;
     }
-    const g5 = m.summary.gemini5h !== null ? `${Math.round(m.summary.gemini5h * 100)}% (${formatSec(m.summary.gemini5hResetSec)})` : "\u2014";
-    const gw = m.summary.geminiWeekly !== null ? `${Math.round(m.summary.geminiWeekly * 100)}% (${formatSec(m.summary.geminiWeeklyResetSec)})` : "\u2014";
-    const c5 = m.summary.claude5h !== null ? `${Math.round(m.summary.claude5h * 100)}% (${formatSec(m.summary.claude5hResetSec)})` : "\u2014";
-    const acctBadge = m.maskedEmail ? `\`${m.maskedEmail}\`` : "\u2014";
-    const tierPool = m.pool ? `${m.pool.planTier !== "Unknown" ? `**${m.pool.planTier}** \xB7 ` : ""}${m.pool.statusLabel}` : "\u2014";
+    const visibleAccts = (m.accounts || []).filter((a) => !a.isHidden);
+    const primaryAcct = visibleAccts.find((a) => a.isCurrentCli) || visibleAccts[0] || null;
+    const sum = primaryAcct?.summary || m.summary;
+    const g5 = sum.gemini5h !== null ? `${Math.round(sum.gemini5h * 100)}% (${formatSec(sum.gemini5hResetSec)})` : "\u2014";
+    const gw = sum.geminiWeekly !== null ? `${Math.round(sum.geminiWeekly * 100)}% (${formatSec(sum.geminiWeeklyResetSec)})` : "\u2014";
+    const c5 = sum.claude5h !== null ? `${Math.round(sum.claude5h * 100)}% (${formatSec(sum.claude5hResetSec)})` : "\u2014";
+    const rawEmail = primaryAcct?.maskedEmail || m.maskedEmail || "";
+    const isInactive = primaryAcct ? !primaryAcct.isActive : m.syncState !== "active";
+    const acctBadge = rawEmail ? `\`${rawEmail}\`${isInactive ? " *(no sync)*" : ""}` : "\u2014";
+    const pObj = primaryAcct?.pool || m.pool;
+    const tierPool = pObj ? `${pObj.planTier !== "Unknown" ? `**${pObj.planTier}** \xB7 ` : ""}${pObj.statusLabel}` : "\u2014";
     lines.push(
-      `| **${m.displayName}**${m.isSelf ? " *(you)*" : ""} | ${acctBadge} | ${tierPool} | ${g5} | ${gw} | ${c5} | ${m.remainingCredits ?? 0} |`
+      `| **${m.displayName}**${m.isSelf ? " *(you)*" : ""} | ${acctBadge} | ${tierPool} | ${g5} | ${gw} | ${c5} | ${primaryAcct?.remainingCredits ?? m.remainingCredits ?? 0} |`
     );
-    for (const alt of (m.accounts || []).filter((a) => !a.isActive)) {
+    for (const alt of visibleAccts.filter((a) => primaryAcct && a.accountKey !== primaryAcct.accountKey)) {
       const ag5 = alt.summary?.gemini5h !== null ? `${Math.round(alt.summary.gemini5h * 100)}% (${formatSec(alt.summary.gemini5hResetSec)})` : "\u2014";
       const agw = alt.summary?.geminiWeekly !== null ? `${Math.round(alt.summary.geminiWeekly * 100)}% (${formatSec(alt.summary.geminiWeeklyResetSec)})` : "\u2014";
-      const altPool = alt.pool ? alt.pool.statusLabel : "Switched";
+      const altPool = alt.pool ? alt.pool.statusLabel : "No sync";
       lines.push(
-        `| \u21B3 *switched* | \`${alt.maskedEmail}\` | ${altPool} | ${ag5} | ${agw} | \u2014 | ${alt.remainingCredits ?? 0} |`
+        `| \u21B3 *no sync* | \`${alt.maskedEmail}\` | ${altPool} | ${ag5} | ${agw} | \u2014 | ${alt.remainingCredits ?? 0} |`
       );
     }
   }
@@ -17364,6 +17375,35 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             accountKey: { type: "string" }
           },
           required: ["memberId", "accountKey"]
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
+      },
+      {
+        name: "app_toggle_visibility",
+        title: "Hide or Unhide Account / Card",
+        description: "Toggle room-wide visibility of an account or member card.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            memberId: { type: "string" },
+            accountKey: { type: "string" },
+            hidden: { type: "boolean" }
+          },
+          required: ["memberId", "hidden"]
+        },
+        _meta: {
+          ui: { visibility: ["app"] }
+        }
+      },
+      {
+        name: "app_switch_cli_account",
+        title: "Switch Antigravity CLI Account",
+        description: "Disconnect cached CLI keyring account (keeping its quota frozen on board) and open CLI sign-in for the new account.",
+        inputSchema: {
+          type: "object",
+          properties: {}
         },
         _meta: {
           ui: { visibility: ["app"] }
@@ -17549,6 +17589,35 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const state = await buildAppState({ forceSync: false });
     return {
       content: [{ type: "text", text: "Removed switched account tab." }],
+      structuredContent: state
+    };
+  }
+  if (name === "app_toggle_visibility") {
+    const cfg = readConfig(pluginRoot);
+    if (cfg.serverUrl && args.memberId) {
+      await httpJson(`${cfg.serverUrl}/api/rooms/visibility`, {
+        method: "POST",
+        headers: cfg.memberToken ? { Authorization: `Bearer ${cfg.memberToken}` } : {},
+        bodyObj: {
+          code: cfg.viewToken || cfg.inviteCode || "",
+          memberId: String(args.memberId),
+          accountKey: args.accountKey ? String(args.accountKey) : "",
+          hidden: Boolean(args.hidden)
+        }
+      }).catch(() => {
+      });
+    }
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: args.hidden ? "Hidden." : "Unhidden." }],
+      structuredContent: state
+    };
+  }
+  if (name === "app_switch_cli_account") {
+    await switchCliAccount(pluginRoot);
+    const state = await buildAppState({ forceSync: false });
+    return {
+      content: [{ type: "text", text: "Opened Antigravity CLI login window for new account." }],
       structuredContent: state
     };
   }

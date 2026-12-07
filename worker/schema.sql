@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS members (
   remaining_credits INTEGER NOT NULL DEFAULT 0,
   quotas_json TEXT NOT NULL DEFAULT '{}',
   last_synced_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL DEFAULT 0,
+  sync_state TEXT NOT NULL DEFAULT 'active',
+  is_hidden INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
 );
@@ -43,7 +46,10 @@ CREATE TABLE IF NOT EXISTS member_accounts (
   remaining_credits INTEGER NOT NULL DEFAULT 0,
   quotas_json TEXT NOT NULL DEFAULT '{}',
   last_synced_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL DEFAULT 0,
+  sync_state TEXT NOT NULL DEFAULT 'active',
   is_active INTEGER NOT NULL DEFAULT 1,
+  is_hidden INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
 );
 

@@ -137,6 +137,20 @@ export function handleDashboardHtml(): Response {
     .pill-credits { color: #fde68a; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
     .pill-model { color: #c4b5fd; border-color: rgba(139, 92, 246, 0.35); background: rgba(139, 92, 246, 0.12); max-width: 165px; overflow: hidden; text-overflow: ellipsis; }
     .pill-email { color: #67e8f9; border-color: rgba(6, 182, 212, 0.35); background: rgba(6, 182, 212, 0.1); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+    .pill-email.inactive { color: var(--text-muted); border-color: var(--border); background: rgba(100, 116, 139, 0.12); }
+    .pill-nosync { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); font-size: 10.5px; }
+    .icon-btn {
+      background: transparent; border: 1px solid transparent; color: var(--text-dim);
+      cursor: pointer; font-size: 11px; padding: 2px 6px; border-radius: 5px;
+    }
+    .icon-btn:hover { color: var(--text); border-color: var(--border); background: #1e2336; }
+    .hidden-bar-btn {
+      width: 100%; background: rgba(15, 18, 28, 0.55); border: 1px dashed var(--border);
+      color: var(--text-muted); padding: 9px 14px; border-radius: 10px; font-size: 12.5px;
+      font-weight: 600; cursor: pointer; margin-bottom: 16px; text-align: center;
+    }
+    .hidden-bar-btn:hover { color: var(--text); border-color: var(--accent); }
+    .member-card.dimmed { opacity: 0.78; border-style: dashed; }
     .pill-tier-pro { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12); }
     .pill-tier-free { color: #94a3b8; border-color: #334155; background: rgba(51, 65, 85, 0.25); }
     .pool-banner {
@@ -300,6 +314,7 @@ export function handleDashboardHtml(): Response {
     <div id="dashboardView" style="display:none;">
       <div class="summary-strip" id="summaryStrip"></div>
       <div class="cards-grid" id="cardsGrid"></div>
+      <div id="hiddenGridWrap"></div>
 
       <div class="chart-panel">
         <div class="chart-head">
@@ -425,10 +440,41 @@ export function handleDashboardHtml(): Response {
     let browserAlertsOn = localStorage.getItem('agy_browser_alerts') === '1';
     const alertedBrowserKeys = new Set();
     const selectedAccountByMember = {};
+    const showHiddenAcctsByMember = {};
+    let showHiddenCards = false;
 
     function selectAccountTab(memberId, accountKey) {
       selectedAccountByMember[memberId] = accountKey;
       renderDashboard();
+    }
+
+    function toggleHiddenAccts(memberId) {
+      showHiddenAcctsByMember[memberId] = !showHiddenAcctsByMember[memberId];
+      renderDashboard();
+    }
+
+    function toggleHiddenCardsSection() {
+      showHiddenCards = !showHiddenCards;
+      renderDashboard();
+    }
+
+    async function toggleVisibility(ev, memberId, accountKey, hideFlag) {
+      if (ev) ev.stopPropagation();
+      await fetch('/api/rooms/visibility', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: activeRoomCode,
+          memberId,
+          accountKey: accountKey || '',
+          hidden: Boolean(hideFlag)
+        })
+      });
+      if (hideFlag && accountKey && selectedAccountByMember[memberId] === accountKey) {
+        delete selectedAccountByMember[memberId];
+      }
+      showToast(hideFlag ? 'Hidden from room view' : 'Restored to room view');
+      refreshRoom();
     }
 
     async function removeAccountTab(ev, memberId, accountKey, label) {
@@ -753,8 +799,9 @@ export function handleDashboardHtml(): Response {
       let nextResetWho = '';
 
       for (const m of syncedMembers) {
+        if (m.effectiveHidden) continue;
         const acctList = (m.accounts && m.accounts.length > 0)
-          ? m.accounts
+          ? m.accounts.filter(a => !a.isHidden)
           : [{ accountKey: 'default', maskedEmail: m.maskedEmail || '', summary: m.summary, groups: m.groups }];
 
         for (const acct of acctList) {
@@ -838,40 +885,70 @@ export function handleDashboardHtml(): Response {
       if (members.length === 0) {
         document.getElementById('cardsGrid').innerHTML =
           '<div class="empty-hint">No members yet — click <b>+ Invite Friend / Plugin</b> above to connect your Antigravity IDE!</div>';
+        document.getElementById('hiddenGridWrap').innerHTML = '';
         return;
       }
 
-      const cardsHtml = members.map(m => {
-        const accts = Array.isArray(m.accounts) ? m.accounts : [];
-        const selectedKey = selectedAccountByMember[m.id] || m.activeAccountKey || (accts[0] && accts[0].accountKey) || '';
-        const selectedAcct = accts.find(a => a.accountKey === selectedKey) || accts[0] || null;
+      const visibleMembers = members.filter(m => !m.effectiveHidden);
+      const hiddenMembers = members.filter(m => m.effectiveHidden);
+
+      function renderCard(m, inHiddenTray) {
+        const allAccts = Array.isArray(m.accounts) ? m.accounts : [];
+        const visAccts = allAccts.filter(a => !a.isHidden);
+        const hidAccts = allAccts.filter(a => a.isHidden);
+        const expandHid = inHiddenTray || Boolean(showHiddenAcctsByMember[m.id]);
+        const tabPool = expandHid ? allAccts : visAccts;
+
+        const selectedKey =
+          selectedAccountByMember[m.id] ||
+          (tabPool.find(a => a.isCurrentCli) && tabPool.find(a => a.isCurrentCli).accountKey) ||
+          (tabPool[0] && tabPool[0].accountKey) ||
+          m.activeAccountKey ||
+          (allAccts[0] && allAccts[0].accountKey) ||
+          '';
+        const selectedAcct =
+          tabPool.find(a => a.accountKey === selectedKey) ||
+          tabPool[0] ||
+          allAccts[0] ||
+          null;
 
         const displayGroups = selectedAcct && selectedAcct.groups && selectedAcct.groups.length > 0
           ? selectedAcct.groups
           : ((m.groups && m.groups.length > 0) ? m.groups : defaultGroupsPlaceholder());
-        const displayModel = selectedAcct ? (selectedAcct.lastModel || m.lastModel) : m.lastModel;
+        const displayModel = selectedAcct ? (selectedAcct.lastModel || '') : (m.lastModel || '');
         const displayCredits = selectedAcct ? (selectedAcct.remainingCredits ?? 0) : (m.remainingCredits ?? 0);
-        const displaySyncedAt = selectedAcct ? (selectedAcct.lastSyncedAt || m.lastSyncedAt) : m.lastSyncedAt;
-        const activeEmailLabel = m.maskedEmail || (accts.find(a => a.isActive)?.maskedEmail) || (accts[0]?.maskedEmail) || '';
+        const displayUsedAt = selectedAcct
+          ? (selectedAcct.lastUsedAt || selectedAcct.lastSyncedAt || m.lastUsedAt || m.lastSyncedAt)
+          : (m.lastUsedAt || m.lastSyncedAt);
+        const isAcctActive = selectedAcct ? Boolean(selectedAcct.isActive) : Boolean(m.isOnline);
+        const displayEmailLabel = selectedAcct ? (selectedAcct.maskedEmail || '') : (m.maskedEmail || '');
+        const displayAcctKey = selectedAcct ? (selectedAcct.accountKey || '') : '';
+        const isSelHidden = selectedAcct ? Boolean(selectedAcct.isHidden) : Boolean(m.isHidden);
 
+        const showTabRow = tabPool.length >= 2 || hidAccts.length > 0;
         let acctTabsHtml = '';
-        if (accts.length >= 2) {
-          acctTabsHtml = '<div class="acct-tabs">' + accts.map(a => {
+        if (showTabRow) {
+          acctTabsHtml = '<div class="acct-tabs">' + tabPool.map(a => {
             const s = a.summary || {};
             const g5Rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
             const g5Eff = (s.gemini5hResetSec > 0 && g5Rem === 0) ? 1 : (s.gemini5h ?? 1);
             const g5Pct = Math.round(g5Eff * 100);
             const isSel = selectedAcct && selectedAcct.accountKey === a.accountKey;
             const isReady = !a.isActive && g5Pct >= 99;
-            const dotPrefix = a.isActive ? '🟢 ' : (isReady ? '⚡ ' : '');
+            const dotPrefix = a.isHidden ? '🙈 ' : (a.isActive ? '🟢 ' : (isReady ? '⚡ ' : ''));
+            const hideSpan = '<span class="acct-x" title="' + (a.isHidden ? 'Unhide account' : 'Hide unused account') + '" onclick="toggleVisibility(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(a.accountKey) + '\\', ' + (a.isHidden ? 'false' : 'true') + ')">' + (a.isHidden ? 'Unhide' : '👁') + '</span>';
             const removeX = !a.isActive
-              ? '<span class="acct-x" title="Remove unused account tab" onclick="removeAccountTab(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(a.accountKey) + '\\', \\'' + escapeHtml(a.maskedEmail.replace(/'/g, '')) + '\\')">×</span>'
+              ? '<span class="acct-x" title="Delete account tab" onclick="removeAccountTab(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(a.accountKey) + '\\', \\'' + escapeHtml(a.maskedEmail.replace(/'/g, '')) + '\\')">×</span>'
               : '';
             return '<button class="acct-tab ' + (isSel ? 'selected ' : '') + (isReady ? 'ready' : '') +
               '" onclick="selectAccountTab(\\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(a.accountKey) + '\\')">' +
-              dotPrefix + escapeHtml(a.maskedEmail) + ' · ' + g5Pct + '%' + removeX +
+              dotPrefix + escapeHtml(a.maskedEmail) + ' · ' + g5Pct + '%' + hideSpan + removeX +
             '</button>';
-          }).join('') + '</div>';
+          }).join('') +
+          ((hidAccts.length > 0 && !inHiddenTray)
+            ? '<button class="acct-tab" onclick="toggleHiddenAccts(\\'' + escapeHtml(m.id) + '\\')">' + (expandHid ? 'Hide hidden' : ('👁 Hidden (' + hidAccts.length + ')')) + '</button>'
+            : '') +
+          '</div>';
         }
 
         const groupsHtml = displayGroups.map(g => {
@@ -911,16 +988,23 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }).join('');
 
-        const emailBadge = activeEmailLabel
-          ? '<span class="pill pill-email" title="Active signed-in account (masked locally)">' + escapeHtml(activeEmailLabel) + '</span>'
+        const emailBadge = displayEmailLabel
+          ? '<span class="pill pill-email' + (!isAcctActive ? ' inactive' : '') + '" title="Signed-in account (masked locally)">' + escapeHtml(displayEmailLabel) + '</span>'
           : '';
+        const noSyncBadge = (m.hasSynced && !isAcctActive)
+          ? '<span class="pill pill-nosync" title="Not actively syncing in current IDE session">No sync</span>'
+          : '';
+        const singleAcctHideBtn = (displayAcctKey && !showTabRow)
+          ? '<button class="icon-btn" title="' + (isSelHidden ? 'Unhide account' : 'Hide unused account') + '" onclick="toggleVisibility(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(displayAcctKey) + '\\', ' + (isSelHidden ? 'false' : 'true') + ')">' + (isSelHidden ? 'Unhide' : '👁 Hide') + '</button>'
+          : '';
+
         const poolInfo = (selectedAcct && selectedAcct.pool) ? selectedAcct.pool : (m.pool || null);
         const tierLabel = poolInfo && poolInfo.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
         const tierBadge = tierLabel
           ? '<span class="pill ' + (tierLabel.includes('Pro') ? 'pill-tier-pro' : 'pill-tier-free') + '" title="Inferred from available model entitlements">' + escapeHtml(tierLabel) + '</span>'
           : '';
         const modelBadge = displayModel
-          ? '<span class="pill pill-model" title="Last active model">✦ ' + escapeHtml(displayModel) + '</span>'
+          ? '<span class="pill pill-model" title="Last model used by this account">✦ ' + escapeHtml(displayModel) + '</span>'
           : '';
         const creditsBadge = '<span class="pill pill-credits">⚡ ' + displayCredits + ' Credits</span>';
 
@@ -941,17 +1025,25 @@ export function handleDashboardHtml(): Response {
           '</div>';
         }
 
-        return '<div class="member-card">' +
+        const metaLine = !m.hasSynced
+          ? 'Waiting for first sync'
+          : (isAcctActive
+              ? ('Used ' + formatAgo(displayUsedAt).replace('Synced ', ''))
+              : ('Used ' + formatAgo(displayUsedAt).replace('Synced ', '') + ' · No sync'));
+
+        return '<div class="member-card' + (inHiddenTray ? ' dimmed' : '') + '">' +
           '<div class="card-head">' +
             '<div class="user-info">' +
               '<div class="avatar" style="background:' + escapeHtml(m.avatarColor || '#8b5cf6') + ';">' + escapeHtml(initials(m.displayName)) + '</div>' +
               '<div style="min-width:0;">' +
-                '<div class="user-name-row">' +
+                '<div class="user-name-row" style="flex-wrap:wrap;">' +
                   '<span class="user-name">' + escapeHtml(m.displayName) + '</span>' +
-                  '<span class="status-dot ' + (m.isOnline ? 'online' : '') + '" title="' + (m.isOnline ? 'Active recently' : 'Idle / Offline') + '"></span>' +
+                  '<span class="status-dot ' + (isAcctActive ? 'online' : '') + '" title="' + (isAcctActive ? 'Actively used recently' : 'No sync / Inactive') + '"></span>' +
                   emailBadge +
+                  noSyncBadge +
+                  singleAcctHideBtn +
                 '</div>' +
-                '<div class="sync-meta">' + escapeHtml(formatAgo(displaySyncedAt)) + (selectedAcct && !selectedAcct.isActive ? ' · Switched account' : '') + '</div>' +
+                '<div class="sync-meta">' + escapeHtml(metaLine) + '</div>' +
               '</div>' +
             '</div>' +
             '<div class="badges-col">' + creditsBadge + modelBadge + '</div>' +
@@ -961,12 +1053,24 @@ export function handleDashboardHtml(): Response {
           groupsHtml +
           '<div class="card-foot">' +
             '<span>🔥 ' + escapeHtml(m.burnRate ? m.burnRate.paceNote : 'Steady') + '</span>' +
-            '<button class="remove-btn" title="Remove member card" onclick="removeMember(\\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(m.displayName.replace(/'/g, '')) + '\\')">Remove</button>' +
+            '<span style="display:inline-flex; gap:6px; align-items:center;">' +
+              '<button class="icon-btn" title="' + (inHiddenTray ? 'Unhide card' : 'Hide card from room view') + '" onclick="toggleVisibility(event, \\'' + escapeHtml(m.id) + '\\', \\'\\', ' + (inHiddenTray ? 'false' : 'true') + ')">' + (inHiddenTray ? 'Unhide' : '👁 Hide') + '</button>' +
+              '<button class="remove-btn" title="Permanently delete member card" onclick="removeMember(\\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(m.displayName.replace(/'/g, '')) + '\\')">Remove</button>' +
+            '</span>' +
           '</div>' +
         '</div>';
-      }).join('');
+      }
 
-      document.getElementById('cardsGrid').innerHTML = cardsHtml;
+      document.getElementById('cardsGrid').innerHTML = visibleMembers.map(m => renderCard(m, false)).join('');
+      if (hiddenMembers.length > 0) {
+        document.getElementById('hiddenGridWrap').innerHTML =
+          '<button class="hidden-bar-btn" onclick="toggleHiddenCardsSection()">' +
+            (showHiddenCards ? ('▾ Hide hidden accounts / cards (' + hiddenMembers.length + ')') : ('👁 Show hidden (' + hiddenMembers.length + ')')) +
+          '</button>' +
+          (showHiddenCards ? ('<div class="cards-grid">' + hiddenMembers.map(m => renderCard(m, true)).join('') + '</div>') : '');
+      } else {
+        document.getElementById('hiddenGridWrap').innerHTML = '';
+      }
     }
 
     function renderChart() {

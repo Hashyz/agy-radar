@@ -10,9 +10,11 @@ let currentState = null;
 let lastStateMs = 0;
 let setupTab = 'join'; // 'join' | 'create'
 let showInviteBox = false;
+let showHiddenCards = false;
 let busy = false;
 let canOpenLinks = false;
 const selectedAcctByMember = {};
+const showHiddenAcctsByMember = {};
 
 function showToast(msg) {
   const el = document.getElementById('toast');
@@ -226,110 +228,175 @@ function render() {
       </div>`
     : '';
 
-  const cardsHtml = members
-    .map((m) => {
-      const accts = Array.isArray(m.accounts) ? m.accounts : [];
-      const selKey = selectedAcctByMember[m.id] || m.activeAccountKey || accts[0]?.accountKey || '';
-      const selAcct = accts.find((a) => a.accountKey === selKey) || accts[0] || null;
-      const dispGroups = selAcct?.groups?.length ? selAcct.groups : m.groups || [];
-      const dispCredits = selAcct ? selAcct.remainingCredits ?? 0 : m.remainingCredits ?? 0;
-      const dispModel = selAcct ? selAcct.lastModel || m.lastModel : m.lastModel;
-      const dispSyncedAt = selAcct ? selAcct.lastSyncedAt || m.lastSyncedAt : m.lastSyncedAt;
-      const activeEmail = m.maskedEmail || accts.find((a) => a.isActive)?.maskedEmail || accts[0]?.maskedEmail || '';
+  const visibleMembers = members.filter((m) => !m.effectiveHidden);
+  const hiddenMembers = members.filter((m) => m.effectiveHidden);
+  const selfMember = members.find((m) => m.isSelf) || null;
 
-      const acctTabsHtml =
-        accts.length >= 2
-          ? `<div class="acct-tabs">${accts
-              .map((a) => {
-                const s = a.summary || {};
-                const g5Rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
-                const g5Eff = s.gemini5hResetSec > 0 && g5Rem === 0 ? 1 : s.gemini5h ?? 1;
-                const g5Pct = Math.round(g5Eff * 100);
-                const isSel = selAcct && selAcct.accountKey === a.accountKey;
-                const isReady = !a.isActive && g5Pct >= 99;
-                const prefix = a.isActive ? '🟢 ' : isReady ? '⚡ ' : '';
-                const remBtn = !a.isActive
-                  ? `<span class="acct-x" data-rm-acct="${escapeHtml(a.accountKey)}" data-rm-mem="${escapeHtml(m.id)}">×</span>`
-                  : '';
-                return `<button class="acct-tab ${isSel ? 'selected' : ''} ${isReady ? 'ready' : ''}" data-sel-mem="${escapeHtml(m.id)}" data-sel-acct="${escapeHtml(a.accountKey)}">${prefix}${escapeHtml(a.maskedEmail)} · ${g5Pct}%${remBtn}</button>`;
-              })
-              .join('')}</div>`
+  function renderMemberCard(m, inHiddenTray) {
+    const allAccts = Array.isArray(m.accounts) ? m.accounts : [];
+    const visAccts = allAccts.filter((a) => !a.isHidden);
+    const hidAccts = allAccts.filter((a) => a.isHidden);
+    const expandHiddenTabs = inHiddenTray || Boolean(showHiddenAcctsByMember[m.id]);
+    const poolOfTabs = expandHiddenTabs ? allAccts : visAccts;
+
+    const selKey =
+      selectedAcctByMember[m.id] ||
+      poolOfTabs.find((a) => a.isCurrentCli)?.accountKey ||
+      poolOfTabs[0]?.accountKey ||
+      m.activeAccountKey ||
+      allAccts[0]?.accountKey ||
+      '';
+    const selAcct =
+      poolOfTabs.find((a) => a.accountKey === selKey) ||
+      poolOfTabs[0] ||
+      allAccts[0] ||
+      null;
+
+    const dispGroups = selAcct?.groups?.length ? selAcct.groups : m.groups || [];
+    const dispCredits = selAcct ? selAcct.remainingCredits ?? 0 : m.remainingCredits ?? 0;
+    const dispModel = selAcct ? selAcct.lastModel || '' : m.lastModel || '';
+    const dispUsedAt = selAcct
+      ? selAcct.lastUsedAt || selAcct.lastSyncedAt || m.lastUsedAt || m.lastSyncedAt
+      : m.lastUsedAt || m.lastSyncedAt;
+    const isAcctActive = selAcct ? Boolean(selAcct.isActive) : Boolean(m.isOnline);
+    const dispEmail = selAcct?.maskedEmail || m.maskedEmail || '';
+    const dispAcctKey = selAcct?.accountKey || '';
+    const isSelHidden = selAcct ? Boolean(selAcct.isHidden) : Boolean(m.isHidden);
+
+    const showTabRow = poolOfTabs.length >= 2 || hidAccts.length > 0;
+    const acctTabsHtml = showTabRow
+      ? `<div class="acct-tabs">${poolOfTabs
+          .map((a) => {
+            const s = a.summary || {};
+            const g5Rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
+            const g5Eff = s.gemini5hResetSec > 0 && g5Rem === 0 ? 1 : s.gemini5h ?? 1;
+            const g5Pct = Math.round(g5Eff * 100);
+            const isSel = selAcct && selAcct.accountKey === a.accountKey;
+            const isReady = !a.isActive && g5Pct >= 99;
+            const prefix = a.isHidden ? '🙈 ' : a.isActive ? '🟢 ' : isReady ? '⚡ ' : '';
+            const hideBtn = `<span class="acct-x" title="${a.isHidden ? 'Unhide account' : 'Hide unused account'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="${escapeHtml(a.accountKey)}" data-vis-hide="${a.isHidden ? '0' : '1'}">${a.isHidden ? 'Unhide' : '👁'}</span>`;
+            const remBtn = !a.isActive
+              ? `<span class="acct-x" title="Delete account tab" data-rm-acct="${escapeHtml(a.accountKey)}" data-rm-mem="${escapeHtml(m.id)}">×</span>`
+              : '';
+            return `<button class="acct-tab ${isSel ? 'selected' : ''} ${isReady ? 'ready' : ''}" data-sel-mem="${escapeHtml(m.id)}" data-sel-acct="${escapeHtml(a.accountKey)}">${prefix}${escapeHtml(a.maskedEmail)} · ${g5Pct}%${hideBtn}${remBtn}</button>`;
+          })
+          .join('')}${
+          hidAccts.length > 0 && !inHiddenTray
+            ? `<button class="acct-tab" data-toggle-hid-accts="${escapeHtml(m.id)}">${expandHiddenTabs ? 'Hide hidden' : `👁 Hidden (${hidAccts.length})`}</button>`
+            : ''
+        }</div>`
+      : '';
+
+    const groups = dispGroups
+      .map((g) => {
+        const rows = (g.buckets || [])
+          .map((b) => {
+            const origSec = b.resets_in_seconds || 0;
+            const remSec = Math.max(0, origSec - elapsedSec);
+            const autoReset = b.was_auto_reset || (origSec > 0 && remSec === 0);
+            const frac = !m.hasSynced ? 1 : autoReset ? 1 : b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+            const pct = Math.round(frac * 100);
+            const sub = !m.hasSynced
+              ? 'Awaiting first sync'
+              : autoReset
+              ? '⚡ Reset to 100%'
+              : remSec > 0
+              ? formatCountdown(remSec)
+              : 'Full quota ready';
+            return `<div class="b-row">
+              <div>
+                <div class="b-name">${escapeHtml(shortBucket(b.name, b.window))}</div>
+                <div class="b-sub">${escapeHtml(sub)}</div>
+              </div>
+              <div class="b-right">
+                <span class="b-pct">${m.hasSynced ? `${pct}% left` : '—'}</span>
+                ${renderRing(frac)}
+              </div>
+            </div>`;
+          })
+          .join('');
+        return `<div class="g-title">${escapeHtml(g.name)}</div>${rows}`;
+      })
+      .join('');
+
+    const poolInfo = selAcct?.pool || m.pool || null;
+    const tierStr = poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
+    let poolBarHtml = '';
+    if (m.hasSynced && poolInfo) {
+      const cls = poolInfo.status === 'shared' ? 'shared' : poolInfo.status === 'independent' ? '' : 'idle';
+      const burnHtml =
+        poolInfo.status === 'shared' && poolInfo.sharedBurnBreakdown?.length
+          ? `<div class="pool-burn">Burn: ${poolInfo.sharedBurnBreakdown
+              .map((b) => `${escapeHtml(b.name)} ${b.weeklyUsedPct}% wk`)
+              .join(' · ')}</div>`
           : '';
-
-      const groups = dispGroups
-        .map((g) => {
-          const rows = (g.buckets || [])
-            .map((b) => {
-              const origSec = b.resets_in_seconds || 0;
-              const remSec = Math.max(0, origSec - elapsedSec);
-              const autoReset = b.was_auto_reset || (origSec > 0 && remSec === 0);
-              const frac = !m.hasSynced ? 1 : autoReset ? 1 : b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
-              const pct = Math.round(frac * 100);
-              const sub = !m.hasSynced
-                ? 'Awaiting first sync'
-                : autoReset
-                ? '⚡ Reset to 100%'
-                : remSec > 0
-                ? formatCountdown(remSec)
-                : 'Full quota ready';
-              return `<div class="b-row">
-                <div>
-                  <div class="b-name">${escapeHtml(shortBucket(b.name, b.window))}</div>
-                  <div class="b-sub">${escapeHtml(sub)}</div>
-                </div>
-                <div class="b-right">
-                  <span class="b-pct">${m.hasSynced ? `${pct}% left` : '—'}</span>
-                  ${renderRing(frac)}
-                </div>
-              </div>`;
-            })
-            .join('');
-          return `<div class="g-title">${escapeHtml(g.name)}</div>${rows}`;
-        })
-        .join('');
-
-      const poolInfo = selAcct?.pool || m.pool || null;
-      const tierStr = poolInfo?.planTier && poolInfo.planTier !== 'Unknown' ? poolInfo.planTier : '';
-      let poolBarHtml = '';
-      if (m.hasSynced && poolInfo) {
-        const cls = poolInfo.status === 'shared' ? 'shared' : poolInfo.status === 'independent' ? '' : 'idle';
-        const burnHtml =
-          poolInfo.status === 'shared' && poolInfo.sharedBurnBreakdown?.length
-            ? `<div class="pool-burn">Burn: ${poolInfo.sharedBurnBreakdown
-                .map((b) => `${escapeHtml(b.name)} ${b.weeklyUsedPct}% wk`)
-                .join(' · ')}</div>`
-            : '';
-        poolBarHtml = `<div class="pool-bar ${cls}" title="${escapeHtml(poolInfo.tooltip || '')}">
-          <span>${escapeHtml(poolInfo.statusLabel)}</span>
-          ${tierStr ? `<span class="pill">${escapeHtml(tierStr)}</span>` : ''}
-          ${burnHtml}
-        </div>`;
-      }
-
-      return `<div class="card">
-        <div class="card-head">
-          <div class="u-row">
-            <div class="avatar" style="background:${escapeHtml(m.avatarColor || '#8b5cf6')}">${escapeHtml(initials(m.displayName))}</div>
-            <div style="min-width:0;">
-              <div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<span class="dot ${m.isOnline ? 'online' : ''}"></span>${activeEmail ? `<span class="pill pill-email">${escapeHtml(activeEmail)}</span>` : ''}</div>
-              <div class="u-meta">${escapeHtml(formatAgo(dispSyncedAt))}${selAcct && !selAcct.isActive ? ' · Switched' : ''}</div>
-            </div>
-          </div>
-          <div class="pills">
-            <span class="pill">⚡ ${dispCredits} Credits</span>
-            ${dispModel ? `<span class="pill">✦ ${escapeHtml(dispModel)}</span>` : ''}
-          </div>
-        </div>
-        ${acctTabsHtml}
-        ${poolBarHtml}
-        ${groups}
-        <div class="foot">
-          <span>🔥 ${escapeHtml(m.burnRate?.paceNote || 'Steady')}</span>
-          ${renderSparkline(m.history, m.avatarColor || '#8b5cf6')}
-        </div>
+      poolBarHtml = `<div class="pool-bar ${cls}" title="${escapeHtml(poolInfo.tooltip || '')}">
+        <span>${escapeHtml(poolInfo.statusLabel)}</span>
+        ${tierStr ? `<span class="pill">${escapeHtml(tierStr)}</span>` : ''}
+        ${burnHtml}
       </div>`;
-    })
-    .join('');
+    }
+
+    const metaLine = !m.hasSynced
+      ? 'Waiting for sync'
+      : isAcctActive
+      ? `Used ${formatAgo(dispUsedAt)}`
+      : `Used ${formatAgo(dispUsedAt)} · No sync`;
+
+    const singleAcctHideBtn =
+      dispAcctKey && !showTabRow
+        ? `<button class="icon-btn" title="${isSelHidden ? 'Unhide account' : 'Hide unused account'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="${escapeHtml(dispAcctKey)}" data-vis-hide="${isSelHidden ? '0' : '1'}">${isSelHidden ? 'Unhide' : '👁 Hide'}</button>`
+        : '';
+
+    return `<div class="card ${inHiddenTray ? 'dimmed' : ''}">
+      <div class="card-head">
+        <div class="u-row">
+          <div class="avatar" style="background:${escapeHtml(m.avatarColor || '#8b5cf6')}">${escapeHtml(initials(m.displayName))}</div>
+          <div style="min-width:0;">
+            <div class="u-name">${escapeHtml(m.displayName)}${m.isSelf ? ' (You)' : ''}<span class="dot ${isAcctActive ? 'online' : ''}"></span>${dispEmail ? `<span class="pill pill-email ${!isAcctActive ? 'inactive' : ''}">${escapeHtml(dispEmail)}</span>` : ''}${m.hasSynced && !isAcctActive ? `<span class="pill pill-nosync">No sync</span>` : ''}${singleAcctHideBtn}</div>
+            <div class="u-meta">${escapeHtml(metaLine)}</div>
+          </div>
+        </div>
+        <div class="pills">
+          <span class="pill">⚡ ${dispCredits} Credits</span>
+          ${dispModel ? `<span class="pill">✦ ${escapeHtml(dispModel)}</span>` : ''}
+        </div>
+      </div>
+      ${acctTabsHtml}
+      ${poolBarHtml}
+      ${groups}
+      <div class="foot">
+        <span>🔥 ${escapeHtml(m.burnRate?.paceNote || 'Steady')}</span>
+        <span style="display:inline-flex; align-items:center; gap:6px;">
+          ${renderSparkline(m.history, m.avatarColor || '#8b5cf6')}
+          ${m.isSelf ? `<button class="icon-btn" title="Switch signed-in Antigravity CLI account" data-action="switch-cli">⇄ Switch Acct</button>` : ''}
+          <button class="icon-btn" title="${inHiddenTray ? 'Unhide card' : 'Hide card'}" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="" data-vis-hide="${inHiddenTray ? '0' : '1'}">${inHiddenTray ? 'Unhide' : '👁'}</button>
+        </span>
+      </div>
+    </div>`;
+  }
+
+  const cardsHtml = visibleMembers.map((m) => renderMemberCard(m, false)).join('');
+  const hiddenSectionHtml =
+    hiddenMembers.length > 0
+      ? `<button class="hidden-toggle" data-action="toggle-hidden-cards">${
+          showHiddenCards ? `▾ Hide hidden (${hiddenMembers.length})` : `👁 Show hidden (${hiddenMembers.length})`
+        }</button>${showHiddenCards ? hiddenMembers.map((m) => renderMemberCard(m, true)).join('') : ''}`
+      : '';
+
+  const mismatchBannerHtml = currentState.cliAccountMismatch
+    ? `<div class="warn-banner">
+        <div><b>Account switched in IDE?</b> <code>${escapeHtml(currentState.mismatchEmail || 'CLI account')}</code> had 0% quota change on your last prompt and is frozen at <b>No sync</b>.</div>
+        <div class="btn-row">
+          <button class="btn btn-primary" ${busy ? 'disabled' : ''} data-action="switch-cli">⇄ Switch CLI Account</button>
+          ${
+            selfMember && currentState.activeAccountKey
+              ? `<button class="btn" data-vis-mem="${escapeHtml(selfMember.id)}" data-vis-acct="${escapeHtml(currentState.activeAccountKey)}" data-vis-hide="1">👁 Hide ${escapeHtml(currentState.mismatchEmail || 'Account')}</button>`
+              : ''
+          }
+        </div>
+      </div>`
+    : '';
 
   root.innerHTML = `
     <div class="head">
@@ -353,8 +420,10 @@ function render() {
     </div>
     ${currentState.roomError ? `<div class="err-banner">${escapeHtml(currentState.roomError)}</div>` : ''}
     ${currentState.actionError ? `<div class="err-banner">${escapeHtml(currentState.actionError)}</div>` : ''}
+    ${mismatchBannerHtml}
     ${inviteDrawer}
-    ${cardsHtml || renderLocalPreviewCard(currentState.localPreview)}
+    ${cardsHtml || (hiddenMembers.length === 0 ? renderLocalPreviewCard(currentState.localPreview) : '')}
+    ${hiddenSectionHtml}
   `;
   bindEvents();
 }
@@ -368,6 +437,41 @@ function bindEvents() {
         selectedAcctByMember[memId] = acctKey;
         render();
       }
+    };
+  });
+
+  document.querySelectorAll('[data-toggle-hid-accts]').forEach((btn) => {
+    btn.onclick = () => {
+      const memId = btn.getAttribute('data-toggle-hid-accts');
+      if (memId) {
+        showHiddenAcctsByMember[memId] = !showHiddenAcctsByMember[memId];
+        render();
+      }
+    };
+  });
+
+  document.querySelectorAll('[data-vis-mem]').forEach((el) => {
+    el.onclick = async (ev) => {
+      ev.stopPropagation();
+      const memberId = el.getAttribute('data-vis-mem') || '';
+      const accountKey = el.getAttribute('data-vis-acct') || '';
+      const hidden = el.getAttribute('data-vis-hide') === '1';
+      if (!memberId) return;
+      try {
+        const res = await app.callServerTool({
+          name: 'app_toggle_visibility',
+          arguments: { memberId, accountKey, hidden },
+        });
+        if (res?.structuredContent) {
+          currentState = res.structuredContent;
+          lastStateMs = Date.now();
+          if (hidden && accountKey && selectedAcctByMember[memberId] === accountKey) {
+            delete selectedAcctByMember[memberId];
+          }
+          showToast(hidden ? 'Hidden from room view' : 'Restored to room view');
+          render();
+        }
+      } catch {}
     };
   });
 
@@ -411,6 +515,24 @@ function bindEvents() {
         render();
       } else if (act === 'toggle-invite') {
         showInviteBox = !showInviteBox;
+        render();
+      } else if (act === 'toggle-hidden-cards') {
+        showHiddenCards = !showHiddenCards;
+        render();
+      } else if (act === 'switch-cli') {
+        busy = true;
+        render();
+        try {
+          const res = await app.callServerTool({ name: 'app_switch_cli_account', arguments: {} });
+          if (res?.structuredContent) {
+            currentState = res.structuredContent;
+            lastStateMs = Date.now();
+          }
+          showToast('Opened CLI login window — sign in & /exit to sync!');
+        } catch {
+          showToast('Could not launch CLI switch');
+        }
+        busy = false;
         render();
       } else if (act === 'open-web') {
         const url = currentState?.roomData?.room?.dashboardUrl || currentState?.profile?.dashboardUrl;

@@ -157,6 +157,8 @@ export function readConfig(pluginRoot = DEFAULT_PLUGIN_ROOT) {
     accountKey: saved.accountKey || '',
     remainingCredits: typeof saved.remainingCredits === 'number' ? saved.remainingCredits : 0,
     creditsCheckedAt: saved.creditsCheckedAt || 0,
+    cliAccountMismatch: Boolean(saved.cliAccountMismatch),
+    mismatchEmail: saved.mismatchEmail || '',
     lastPushedAt: saved.lastPushedAt || 0,
   };
 }
@@ -235,8 +237,9 @@ export function hashAccountKey(rawEmail) {
   return 'acc_' + crypto.createHash('sha256').update(clean).digest('hex').slice(0, 16);
 }
 
-function extractEmailFromLog(logPath) {
+function extractAuthFromLog(logPath) {
   let detectedEmail = '';
+  let sawLoggedOut = false;
   try {
     if (fs.existsSync(logPath)) {
       const logText = fs.readFileSync(logPath, 'utf8');
@@ -246,6 +249,8 @@ function extractEmailFromLog(logPath) {
         logText.match(/applyAuthResult:\s*email=([^\s,]+)/i);
       if (m && m[1] && m[1].includes('@')) {
         detectedEmail = m[1].trim();
+      } else if (/You are not logged into Antigravity/i.test(logText)) {
+        sawLoggedOut = true;
       }
     }
   } catch {
@@ -253,7 +258,7 @@ function extractEmailFromLog(logPath) {
       if (fs.existsSync(logPath)) fs.unlinkSync(logPath);
     } catch {}
   }
-  return detectedEmail;
+  return { detectedEmail, sawLoggedOut };
 }
 
 export async function collectLocalUsage({ includeCredits = false, pluginRoot = DEFAULT_PLUGIN_ROOT } = {}) {
@@ -263,6 +268,7 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
   // Single fast call gets BOTH model quotas AND authenticated email from --log-file
   let usageRes;
   let detectedEmail = '';
+  let sawLoggedOut = false;
   const usageLogPath = path.join(
     os.tmpdir(),
     `agy-radar-usage-${process.pid}-${Date.now()}.log`
@@ -277,7 +283,9 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
   } catch (reason) {
     usageRes = { status: 'rejected', reason };
   } finally {
-    detectedEmail = extractEmailFromLog(usageLogPath);
+    const authInfo = extractAuthFromLog(usageLogPath);
+    detectedEmail = authInfo.detectedEmail;
+    sawLoggedOut = authInfo.sawLoggedOut;
   }
 
   // Mask immediately in memory — raw email is NEVER returned or uploaded
@@ -287,7 +295,7 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
   const accountSwitched = Boolean(accountKey && accountKey !== cfg.accountKey);
   const creditsStale =
     !cfg.creditsCheckedAt || Date.now() - cfg.creditsCheckedAt > CREDITS_CACHE_TTL_MS;
-  const shouldFetchCredits = includeCredits || accountSwitched || creditsStale;
+  const shouldFetchCredits = !sawLoggedOut && (includeCredits || accountSwitched || creditsStale);
 
   let remainingCredits = cfg.remainingCredits || 0;
   let creditsCheckedAt = cfg.creditsCheckedAt || 0;
@@ -312,10 +320,10 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
     } catch {
       // ignore optional credits parse error and retain cached value
     } finally {
-      const fallbackEmail = extractEmailFromLog(creditsLogPath);
-      if (!maskedEmail && fallbackEmail) {
-        maskedEmail = maskEmail(fallbackEmail);
-        accountKey = hashAccountKey(fallbackEmail);
+      const fallbackAuth = extractAuthFromLog(creditsLogPath);
+      if (!maskedEmail && fallbackAuth.detectedEmail) {
+        maskedEmail = maskEmail(fallbackAuth.detectedEmail);
+        accountKey = hashAccountKey(fallbackAuth.detectedEmail);
       }
     }
   }
@@ -346,9 +354,12 @@ export async function collectLocalUsage({ includeCredits = false, pluginRoot = D
     usageError = usageRes.reason?.message || 'agy usage command failed';
   }
 
+  const loggedOut = groups.length === 0 && (sawLoggedOut || !detectedEmail);
+
   return {
     ok: groups.length > 0,
-    error: groups.length > 0 ? '' : usageError,
+    loggedOut,
+    error: groups.length > 0 ? '' : loggedOut ? 'Antigravity CLI is currently signed out.' : usageError,
     groups,
     remainingCredits,
     creditsCheckedAt,
@@ -436,8 +447,17 @@ export async function collectAndPushUsage(options = {}) {
     }
 
     if (!local.ok) {
+      if (local.loggedOut) {
+        await httpJson(`${cfg.serverUrl}/api/usage/push`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${cfg.memberToken}` },
+          bodyObj: { loggedOut: true, trigger: 'logout' },
+        }).catch(() => {});
+        writeConfig({ cliAccountMismatch: false }, pluginRoot);
+      }
       return {
         ok: false,
+        loggedOut: Boolean(local.loggedOut),
         error: local.error || 'Could not read local Antigravity usage.',
         local,
       };
@@ -478,13 +498,16 @@ export async function collectAndPushUsage(options = {}) {
       };
     }
 
+    const mismatchFlag = Boolean(data.cliAccountMismatch);
     writeConfig(
       {
-        lastModel: formattedModel,
+        lastModel: mismatchFlag ? cfg.lastModel : formattedModel,
         maskedEmail: effectiveMaskedEmail,
         accountKey: effectiveAccountKey,
         remainingCredits: local.remainingCredits,
         creditsCheckedAt: local.creditsCheckedAt || cfg.creditsCheckedAt || 0,
+        cliAccountMismatch: mismatchFlag,
+        mismatchEmail: mismatchFlag ? effectiveMaskedEmail : '',
         lastPushedAt: Date.now(),
         roomName: data.room?.name || cfg.roomName,
         inviteCode: data.room?.inviteCode || cfg.inviteCode,
@@ -497,12 +520,82 @@ export async function collectAndPushUsage(options = {}) {
     return {
       ok: true,
       syncedAt: data.syncedAt,
+      cliAccountMismatch: mismatchFlag,
       local,
       room: data.room,
     };
   } finally {
     if (releaseLock) releaseLock();
   }
+}
+
+export async function switchCliAccount(pluginRoot = DEFAULT_PLUGIN_ROOT) {
+  const cfg = readConfig(pluginRoot);
+  const agyBin = findAgyBinary();
+
+  // 1. Freeze previous account on board as logged_out / no sync (preserving its quota & timer)
+  if (cfg.serverUrl && cfg.memberToken) {
+    await httpJson(`${cfg.serverUrl}/api/usage/push`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${cfg.memberToken}` },
+      bodyObj: { loggedOut: true, trigger: 'logout' },
+    }).catch(() => {});
+  }
+
+  // 2. Purge cached keyring token silently via `agy -p "/logout"`
+  await runSilentCommand(agyBin, ['-p', '/logout'], { timeout: 15000 }).catch(() => {});
+
+  writeConfig(
+    {
+      cliAccountMismatch: false,
+      mismatchEmail: '',
+      creditsCheckedAt: 0,
+      lastPushedAt: 0,
+    },
+    pluginRoot
+  );
+
+  // 3. Launch an interactive terminal window so the user can complete Google OAuth for the new account,
+  //    then auto-push the new account to Quota Radar upon exit!
+  const collectorPath = fileURLToPath(import.meta.url);
+  if (process.platform === 'win32') {
+    const loginCmdPath = path.join(os.tmpdir(), `agy-radar-login-${Date.now()}.cmd`);
+    const lines = [
+      '@echo off',
+      'title Antigravity Quota Radar — Switch CLI Account',
+      'echo.',
+      'echo  [*] Previous CLI account disconnected (kept frozen as No sync on Quota Radar).',
+      'echo  [*] Sign in with your active Google account below.',
+      'echo  [*] Once signed in, type /exit (or press Ctrl+C twice) to auto-sync Quota Radar!',
+      'echo.',
+      `${quoteBatchArg(agyBin)}`,
+      'echo.',
+      'echo  [+] Syncing new account to Antigravity Quota Radar...',
+      `set "NODE_USE_ENV_PROXY=1"`,
+      `${quoteBatchArg(process.execPath)} ${quoteBatchArg(collectorPath)} --push --include-credits`,
+      'echo.',
+      'echo  [OK] Account synced! Closing in 2 seconds...',
+      'timeout /t 2 >nul',
+      'del /q "%~f0" >nul 2>&1',
+      '',
+    ];
+    fs.writeFileSync(loginCmdPath, lines.join('\r\n'), 'utf8');
+    await execFileAsync('cmd.exe', ['/d', '/c', 'start', '"Antigravity CLI Account Switch"', loginCmdPath], {
+      windowsHide: true,
+    }).catch(() => {});
+  } else if (process.platform === 'darwin') {
+    const shPath = path.join(os.tmpdir(), `agy-radar-login-${Date.now()}.command`);
+    fs.writeFileSync(
+      shPath,
+      `#!/bin/sh\necho "Sign in with your active Google account below, then type /exit to sync Quota Radar."\n"${agyBin}"\nNODE_USE_ENV_PROXY=1 "${process.execPath}" "${collectorPath}" --push --include-credits\nrm -f "${shPath}"\n`,
+      { mode: 0o700 }
+    );
+    await execFileAsync('open', [shPath]).catch(() => {});
+  } else {
+    await execFileAsync('x-terminal-emulator', ['-e', agyBin]).catch(() => {});
+  }
+
+  return { ok: true };
 }
 
 // Direct CLI invocation support (`node collector.mjs --push` or `node collector.mjs --json`)

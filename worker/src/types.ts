@@ -48,6 +48,9 @@ export interface MemberRow {
   remaining_credits: number;
   quotas_json: string;
   last_synced_at: number;
+  last_used_at?: number;
+  sync_state?: string;
+  is_hidden?: number;
   created_at: number;
 }
 
@@ -61,7 +64,10 @@ export interface MemberAccountRow {
   remaining_credits: number;
   quotas_json: string;
   last_synced_at: number;
+  last_used_at?: number;
+  sync_state?: string;
   is_active: number;
+  is_hidden?: number;
 }
 
 export interface SnapshotRow {
