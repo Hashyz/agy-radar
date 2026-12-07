@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="224" viewBox="0 0 920 224" fill="none">
+  <defs>
+    <linearGradient id="bgSurf" x1="0" y1="0" x2="920" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111115"/>
+      <stop offset="45%" stop-color="#09090B"/>
+      <stop offset="100%" stop-color="#0B0B0E"/>
+    </linearGradient>
+    <linearGradient id="topRim" x1="40" y1="1" x2="880" y2="1" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.02"/>
+      <stop offset="22%" stop-color="#10B981" stop-opacity="0.35"/>
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.06"/>
+    </linearGradient>
+    <radialGradient id="ambientGlow" cx="122" cy="112" r="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.14"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#09090B" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dotMatrix" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1" fill="#A1A1AA" fill-opacity="0.14"/>
+    </pattern>
+    <linearGradient id="tileSurfB" x1="56" y1="42" x2="188" y2="182" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16161B"/>
+      <stop offset="100%" stop-color="#08080A"/>
+    </linearGradient>
+    <linearGradient id="arcPrimaryB" x1="122" y1="60" x2="72" y2="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAFAFA"/>
+      <stop offset="52%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="arcCyanB" x1="133" y1="75" x2="104" y2="146" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="sweepB" x1="112" y1="64" x2="164" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.38"/>
+    </linearGradient>
+    <linearGradient id="sparkWave" x1="650" y1="0" x2="884" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.0"/>
+      <stop offset="35%" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.95"/>
+    </linearGradient>
+    <linearGradient id="sparkArea" x1="760" y1="84" x2="760" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Precision Banner Card -->
+  <rect x="1" y="1" width="918" height="222" rx="16" fill="url(#bgSurf)" stroke="#222228" stroke-width="1.5"/>
+  <rect x="1" y="1" width="918" height="222" rx="16" fill="url(#dotMatrix)"/>
+  <rect x="1" y="1" width="918" height="222" rx="16" fill="url(#ambientGlow)"/>
+  <line x1="24" y1="1.5" x2="896" y2="1.5" stroke="url(#topRim)" stroke-width="1.5"/>
+
+  <!-- Subtle Right-Side Live Telemetry Curve Backdrop -->
+  <g opacity="0.88">
+    <line x1="664" y1="74" x2="884" y2="74" stroke="#1B1B21" stroke-width="1"/>
+    <line x1="664" y1="124" x2="884" y2="124" stroke="#1B1B21" stroke-width="1"/>
+    <line x1="664" y1="174" x2="884" y2="174" stroke="#1B1B21" stroke-width="1"/>
+    <line x1="664" y1="158" x2="884" y2="158" stroke="#EF4444" stroke-opacity="0.28" stroke-width="1" stroke-dasharray="4 3"/>
+    <path d="M 664 132 C 690 132, 704 146, 724 150 L 724 78 C 752 78, 774 96, 804 114 C 828 128, 846 136, 862 138 L 862 82 L 884 82 L 884 174 L 664 174 Z" fill="url(#sparkArea)"/>
+    <path d="M 664 132 C 690 132, 704 146, 724 150 L 724 78 C 752 78, 774 96, 804 114 C 828 128, 846 136, 862 138 L 862 82 L 884 82" stroke="url(#sparkWave)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="724" cy="78" r="3" fill="#09090B" stroke="#38BDF8" stroke-width="1.6"/>
+    <circle cx="862" cy="82" r="3" fill="#09090B" stroke="#10B981" stroke-width="1.6"/>
+    <circle cx="884" cy="82" r="3.5" fill="#10B981"/>
+    <text x="884" y="66" fill="#71717A" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10" text-anchor="end">RESET 100%</text>
+  </g>
+
+  <!-- Left Emblem: Machined 136x136 Orbital Radar Tile (center 122, 112) -->
+  <g>
+    <rect x="54" y="44" width="136" height="136" rx="32" fill="url(#tileSurfB)" stroke="#2A2A33" stroke-width="1.5"/>
+    <circle cx="122" cy="112" r="56" fill="#08080B" stroke="#1E1E26" stroke-width="1.2"/>
+    <line x1="122" y1="60" x2="122" y2="102" stroke="#1B1B22" stroke-width="1"/>
+    <line x1="122" y1="122" x2="122" y2="164" stroke="#1B1B22" stroke-width="1"/>
+    <line x1="70" y1="112" x2="112" y2="112" stroke="#1B1B22" stroke-width="1"/>
+    <line x1="132" y1="112" x2="174" y2="112" stroke="#1B1B22" stroke-width="1"/>
+    <circle cx="122" cy="112" r="23" stroke="#23232C" stroke-width="1" stroke-dasharray="3 4"/>
+    <circle cx="122" cy="112" r="38" stroke="#1C1C24" stroke-width="1.2"/>
+    <circle cx="122" cy="112" r="50" stroke="#18181F" stroke-width="4"/>
+
+    <!-- Sweep Wedge -->
+    <path d="M 122 112 L 112.2 65.8 A 47 47 0 0 1 161.9 87.1 Z" fill="url(#sweepB)"/>
+    <!-- Secondary Cyan Arc -->
+    <path d="M 104.2 145.6 A 38 38 0 0 1 132.5 75.5" stroke="url(#arcCyanB)" stroke-width="2.2" stroke-linecap="round"/>
+    <!-- Primary Quota Arc -->
+    <path d="M 122 62 A 50 50 0 1 1 73.9 125.8" stroke="url(#arcPrimaryB)" stroke-width="4" stroke-linecap="round"/>
+    <!-- Sweep Beam -->
+    <line x1="122" y1="112" x2="161.9" y2="87.1" stroke="#A7F3D0" stroke-width="1.6" stroke-linecap="round"/>
+
+    <!-- 3 Squad Blips -->
+    <circle cx="145.5" cy="86.2" r="5.8" stroke="#10B981" stroke-opacity="0.36" stroke-width="1.2"/>
+    <circle cx="145.5" cy="86.2" r="2.6" fill="#10B981"/>
+    <circle cx="146.5" cy="128.5" r="2.1" fill="#38BDF8"/>
+    <circle cx="89.8" cy="91.9" r="2.2" fill="#FAFAFA"/>
+
+    <!-- Center Hub -->
+    <circle cx="122" cy="112" r="6.5" fill="#0B0B0E" stroke="#32323D" stroke-width="1.4"/>
+    <circle cx="122" cy="112" r="3" fill="#10B981"/>
+    <circle cx="122" cy="112" r="1.2" fill="#FAFAFA"/>
+  </g>
+
+  <!-- Typography & Spec Pills -->
+  <g>
+    <!-- Kicker Pill -->
+    <rect x="220" y="50" width="268" height="22" rx="6" fill="#131318" stroke="#26262F" stroke-width="1"/>
+    <circle cx="232" cy="61" r="3" fill="#10B981"/>
+    <text x="242" y="64.5" fill="#A1A1AA" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="600" letter-spacing="0.08em">AGY-RADAR · SQUAD TELEMETRY</text>
+
+    <!-- Headline -->
+    <text x="220" y="111" fill="#FAFAFA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.03em">Antigravity Quota Radar</text>
+
+    <!-- Subtitle -->
+    <text x="220" y="137" fill="#A1A1AA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400">Real-time 5h &amp; Weekly model headroom, reset forecasts, and multi-operator presence.</text>
+
+    <!-- Spec Pills Row -->
+    <g transform="translate(220, 156)">
+      <rect x="0" y="0" width="96" height="24" rx="5" fill="#111115" stroke="#24242C"/>
+      <circle cx="11" cy="12" r="2.5" fill="#10B981"/>
+      <text x="20" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">0 TOKENS</text>
+
+      <rect x="106" y="0" width="144" height="24" rx="5" fill="#111115" stroke="#24242C"/>
+      <circle cx="117" cy="12" r="2.5" fill="#38BDF8"/>
+      <text x="126" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">$0/MO WORKERS D1</text>
+
+      <rect x="260" y="0" width="152" height="24" rx="5" fill="#111115" stroke="#24242C"/>
+      <circle cx="271" cy="12" r="2.5" fill="#FAFAFA"/>
+      <text x="280" y="15.5" fill="#D4D4D8" font-family="ui-monospace, 'JetBrains Mono', SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="500">WEB + IDE PLUGIN</text>
+    </g>
+  </g>
+</svg>

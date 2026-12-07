@@ -1,6 +1,7 @@
 import { runScheduledResetChecks } from './alerts';
 import { handleApiRequest } from './api';
 import { handleDashboardHtml } from './dashboard';
+import { PLUGIN_FILES } from './generated-plugin-bundle';
 import {
   handleBashInstaller,
   handleBundleJson,
@@ -33,6 +34,26 @@ export default {
 
     if (path === '/install.sh') {
       return handleBashInstaller(url);
+    }
+
+    if (path === '/favicon.svg' || path === '/favicon.ico') {
+      return new Response(PLUGIN_FILES['assets/favicon.svg'] || PLUGIN_FILES['assets/logo.svg'] || '', {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
+    }
+
+    if (path === '/logo.svg') {
+      return new Response(PLUGIN_FILES['assets/logo.svg'] || '', {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      });
     }
 
     if (path === '/' || path === '/index.html') {

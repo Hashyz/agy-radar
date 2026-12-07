@@ -5,6 +5,7 @@ export function handleDashboardHtml(): Response {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Quota Radar — Antigravity Telemetry</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -153,21 +154,32 @@ export function handleDashboardHtml(): Response {
       flex-wrap: wrap;
     }
     .brand-mark {
-      width: 28px;
-      height: 28px;
-      border-radius: 6px;
-      background: var(--surface-2);
-      border: 1px solid var(--border-strong);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: linear-gradient(145deg, #15151a 0%, #09090b 100%);
+      border: 1px solid #2b2b34;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 8px rgba(0, 0, 0, 0.35);
       display: grid;
       place-items: center;
-      color: var(--fg);
       flex-shrink: 0;
-      transition: border-color 0.2s, transform 0.25s var(--ease-out);
+      transition: border-color 0.25s, box-shadow 0.25s;
     }
-    .brand-mark:hover {
-      border-color: var(--fg-muted);
-      transform: rotate(15deg);
+    .brand-mark svg {
+      width: 22px;
+      height: 22px;
+      display: block;
+    }
+    .brand-mark .radar-sweep-group {
+      transform-origin: 16px 16px;
+      transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .brand-row:hover .brand-mark {
+      border-color: rgba(16, 185, 129, 0.52);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 14px rgba(16, 185, 129, 0.18);
+    }
+    .brand-row:hover .brand-mark .radar-sweep-group {
+      transform: rotate(360deg);
     }
     .brand-name {
       font-size: 14px;
@@ -1116,11 +1128,30 @@ export function handleDashboardHtml(): Response {
     <header class="topbar">
       <div class="brand-row">
         <div class="brand-mark" aria-hidden="true">
-          <svg class="svg-icon" viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="9"></circle>
-            <circle cx="12" cy="12" r="4"></circle>
-            <line x1="12" y1="3" x2="12" y2="5"></line>
-            <line x1="21" y1="12" x2="19" y2="12"></line>
+          <svg viewBox="0 0 32 32" fill="none">
+            <defs>
+              <linearGradient id="navArcP" x1="16" y1="4" x2="5" y2="19" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FAFAFA"/>
+                <stop offset="55%" stop-color="#6EE7B7"/>
+                <stop offset="100%" stop-color="#10B981"/>
+              </linearGradient>
+              <linearGradient id="navSweepG" x1="13.5" y1="5" x2="25.5" y2="10.2" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#10B981" stop-opacity="0"/>
+                <stop offset="100%" stop-color="#10B981" stop-opacity="0.42"/>
+              </linearGradient>
+            </defs>
+            <circle cx="16" cy="16" r="11.5" stroke="#1E1E26" stroke-width="2.1"/>
+            <path d="M 12.2 22.8 A 7.8 7.8 0 0 1 18.2 8.5" stroke="#38BDF8" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round"/>
+            <g class="radar-sweep-group">
+              <path d="M 16 16 L 13.6 5.1 A 11.2 11.2 0 0 1 25.5 10.1 Z" fill="url(#navSweepG)"/>
+              <line x1="16" y1="16" x2="25.5" y2="10.1" stroke="#A7F3D0" stroke-width="1.35" stroke-linecap="round"/>
+            </g>
+            <path d="M 16 4.5 A 11.5 11.5 0 1 1 5 19.2" stroke="url(#navArcP)" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="21.2" cy="10.1" r="1.55" fill="#10B981"/>
+            <circle cx="21.3" cy="19.6" r="1.25" fill="#38BDF8"/>
+            <circle cx="9.4" cy="11.8" r="1.15" fill="#FAFAFA"/>
+            <circle cx="16" cy="16" r="2.3" fill="#09090B" stroke="#3F3F48" stroke-width="1"/>
+            <circle cx="16" cy="16" r="1.15" fill="#10B981"/>
           </svg>
         </div>
         <span class="brand-name">Quota Radar</span>

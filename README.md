@@ -1,14 +1,12 @@
 <div align="center">
 
-<img src="plugin/assets/logo.svg" width="92" height="92" alt="agy-radar logo" />
+<p>
+  <img src="assets/banner.svg" width="100%" alt="agy-radar — Antigravity Quota Radar" />
+</p>
 
-# agy-radar — Antigravity Quota Radar
-
-**Zero-cost (`$0/mo`), zero-token shared usage, quota & AI credit radar for Google Antigravity teams and friend groups.**
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-8b5cf6.svg)](LICENSE)
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-f38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
-[![Zero Tokens](https://img.shields.io/badge/Token%20Cost-0%20Tokens-22c55e)](#how-it-works-0-tokens--strict-privacy)
+[![License: MIT](https://img.shields.io/badge/License-MIT-18181b?style=flat-square&labelColor=09090b&color=38bdf8)](LICENSE)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1-18181b?style=flat-square&logo=cloudflare&logoColor=f38020&labelColor=09090b&color=f38020)](https://workers.cloudflare.com/)
+[![Zero Tokens](https://img.shields.io/badge/Token%20Cost-0%20Tokens-18181b?style=flat-square&labelColor=09090b&color=10b981)](#how-it-works-0-tokens--strict-privacy)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Hashyz/agy-radar/tree/main/worker)
 
@@ -20,13 +18,13 @@
 
 When coding with friends or teammates in **Google Antigravity** (IDE, Desktop 2.0, or `agy` CLI), everyone has rolling **5-hour** and **Weekly** model limits across **Gemini Models** and **Claude & GPT Models**, plus **AI Credits**.
 
-`agy-radar` lets your group spin up a private, serverless radar in under 60 seconds so you and your friends can check:
-- **Live Quota Rings**: Exact `% left` for Gemini (5h + Weekly) and Claude/GPT (5h + Weekly), styled right after Antigravity's native *View Usage* popover.
-- **Live 1-Second Reset Timers & Offline Auto-Reset**: Even when a friend's PC is asleep or powered off, `agy-radar` automatically marks their bucket back at `100%` the instant its `reset_time` timestamp passes.
-- **7-Day Burn Rate & History Charts**: Visual quota burn trajectories and pace estimates (e.g., `~18h left at 4.2%/d` vs `On track`).
+`agy-radar` lets your squad spin up a private, serverless observability radar in under 60 seconds:
+- **One-Card-Per-Account + Multi-Operator Presence**: Tracks active operators (`In use by <Name>`), simultaneous account collisions, shared Google AI Ultra family pools vs. independent pools, and freezes switched accounts cleanly at `NO SYNC`.
+- **Live 1-Second Reset Timers & Offline Auto-Reset**: Even when a teammate's PC is asleep or powered off, `agy-radar` automatically restores their window to `100%` the instant its `reset_time` timestamp passes.
+- **3-Mode Observability Plots (`Headroom %` · `Squad Capacity` · `Burn Velocity %/h`)**: Step/monotone telemetry curves with upcoming `100%` reset forecasts, drag-to-zoom, clickable stats legend, and 24h Table & Side-Panel sparklines.
 - **Two Native Surfaces**:
-  1. **Web Dashboard** (desktop & mobile browser, optional browser notifications + Discord / Telegram webhooks).
-  2. **Antigravity Plugin (`agy-radar`)**: Native MCP App inside Antigravity's **Side Pane (`+` → Quota Radar)** and **Left Sidebar**, plus chat tools (*"Who has the most Gemini 5h quota left right now?"*) and an automatic post-turn `Stop` hook.
+  1. **Web Dashboard** (Cards & Table views, browser alerts + Discord / Telegram webhooks).
+  2. **Antigravity Plugin (`agy-radar`)**: Native MCP App inside Antigravity's **Side Pane (`+` → Quota Radar)** and **Left Sidebar**, chat tools, and a 100% silent post-turn `Stop` hook.
 - **1-Line Friend Onboarding**: Each deployed server dynamically hosts `/install.ps1` (Windows) and `/install.sh` (macOS/Linux) with your Worker URL and Room Invite Code baked in.
 
 ---
@@ -35,9 +33,9 @@ When coding with friends or teammates in **Google Antigravity** (IDE, Desktop 2.
 
 ```mermaid
 flowchart LR
-    subgraph Client["Each Friend's PC / Mac"]
-        Hook["Antigravity Stop Hook (after every prompt)"]
-        MCP["MCP Server + 5m Sync"]
+    subgraph Client["Each Teammate's PC / Mac"]
+        Hook["Silent Stop Hook (60s cooldown)"]
+        MCP["MCP App Server (Side Pane UI)"]
         CLI["Official CLI: agy usage --json + /credits"]
         Pane["Antigravity Side Pane & Sidebar UI"]
         Hook --> CLI

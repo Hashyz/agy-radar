@@ -54,6 +54,7 @@ async function build() {
     'mcp_config.json',
     'hooks.json',
     'assets/logo.svg',
+    'assets/favicon.svg',
     'skills/quota-radar/SKILL.md',
     'ui/app.html',
     'bin/collector.mjs',

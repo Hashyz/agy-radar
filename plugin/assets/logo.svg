@@ -1,9 +1,108 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
-  <rect x="14" y="14" width="100" height="100" rx="22" fill="#111113" stroke="#323238" stroke-width="4"/>
-  <circle cx="64" cy="64" r="32" stroke="#52525B" stroke-width="4"/>
-  <path d="M64 32 A32 32 0 1 1 36.3 80" stroke="#FAFAFA" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="64" cy="64" r="14" stroke="#A1A1AA" stroke-width="4"/>
-  <circle cx="64" cy="64" r="4.5" fill="#10B981"/>
-  <line x1="64" y1="22" x2="64" y2="30" stroke="#FAFAFA" stroke-width="4" stroke-linecap="round"/>
-  <line x1="106" y1="64" x2="98" y2="64" stroke="#FAFAFA" stroke-width="4" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="tileSurface" x1="64" y1="24" x2="448" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141418"/>
+      <stop offset="45%" stop-color="#0B0B0E"/>
+      <stop offset="100%" stop-color="#070709"/>
+    </linearGradient>
+    <linearGradient id="rimSheen" x1="120" y1="26" x2="392" y2="486" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="38%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.08"/>
+    </linearGradient>
+    <radialGradient id="dishDepth" cx="256" cy="256" r="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.055"/>
+      <stop offset="68%" stop-color="#09090B" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#060608" stop-opacity="0.92"/>
+    </radialGradient>
+    <linearGradient id="quotaArcPrimary" x1="256" y1="90" x2="96" y2="302" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAFAFA"/>
+      <stop offset="52%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="quotaArcCyan" x1="290" y1="138" x2="198" y2="364" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.95"/>
+      <stop offset="65%" stop-color="#38BDF8" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.14"/>
+    </linearGradient>
+    <linearGradient id="radarSweepGrad" x1="224" y1="103" x2="388" y2="173" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.0"/>
+      <stop offset="48%" stop-color="#10B981" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0.36"/>
+    </linearGradient>
+    <linearGradient id="beamStroke" x1="256" y1="256" x2="388.3" y2="173.3" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.4"/>
+      <stop offset="72%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#ECFDF5"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Machined Obsidian Squircle Housing -->
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="url(#tileSurface)"/>
+  <rect x="25" y="25" width="462" height="462" rx="107" stroke="#26262E" stroke-width="2"/>
+  <rect x="27" y="27" width="458" height="458" rx="105" stroke="url(#rimSheen)" stroke-width="1.5"/>
+
+  <!-- Recessed Polar Scope Dish -->
+  <circle cx="256" cy="256" r="190" fill="url(#dishDepth)" stroke="#1D1D24" stroke-width="1.5"/>
+
+  <!-- Perimeter Calibration Ticks -->
+  <g stroke="#3F3F4A" stroke-width="2.5" stroke-linecap="round">
+    <line x1="256" y1="54" x2="256" y2="66"/>
+    <line x1="458" y1="256" x2="446" y2="256"/>
+    <line x1="256" y1="458" x2="256" y2="446"/>
+    <line x1="54" y1="256" x2="66" y2="256"/>
+  </g>
+  <g stroke="#262630" stroke-width="2" stroke-linecap="round">
+    <line x1="398.8" y1="113.2" x2="391.8" y2="120.2"/>
+    <line x1="398.8" y1="398.8" x2="391.8" y2="391.8"/>
+    <line x1="113.2" y1="398.8" x2="120.2" y2="391.8"/>
+    <line x1="113.2" y1="113.2" x2="120.2" y2="120.2"/>
+  </g>
+
+  <!-- Polar Crosshairs & Inner Range Rings -->
+  <g stroke="#1B1B22" stroke-width="1.5">
+    <line x1="256" y1="78" x2="256" y2="226"/>
+    <line x1="256" y1="286" x2="256" y2="434"/>
+    <line x1="78" y1="256" x2="226" y2="256"/>
+    <line x1="286" y1="256" x2="434" y2="256"/>
+  </g>
+  <circle cx="256" cy="256" r="76" stroke="#23232C" stroke-width="1.5" stroke-dasharray="5 7"/>
+  <circle cx="256" cy="256" r="122" stroke="#1C1C24" stroke-width="2"/>
+
+  <!-- Outer Quota Gauge Base Track (r=166) -->
+  <circle cx="256" cy="256" r="166" stroke="#18181F" stroke-width="13"/>
+  <!-- Unburned Cooldown Window Segmented Ticks -->
+  <path d="M 103.5 190.8 A 166 166 0 0 1 215.8 94.9" stroke="#2A2A34" stroke-width="7" stroke-linecap="round" stroke-dasharray="14 16"/>
+
+  <!-- Radar Sweep Sector (-102 deg to -32 deg, r=156) -->
+  <path d="M 256 256 L 223.6 103.4 A 156 156 0 0 1 388.3 173.3 Z" fill="url(#radarSweepGrad)"/>
+
+  <!-- Inner Weekly Orbital Quota Arc (Sky-Cyan, r=122) -->
+  <path d="M 198.7 363.7 A 122 122 0 0 1 289.6 138.7" stroke="url(#quotaArcCyan)" stroke-width="6.5" stroke-linecap="round"/>
+
+  <!-- Primary 5h Headroom Quota Arc (Platinum -> Emerald, r=166) -->
+  <path d="M 256 90 A 166 166 0 1 1 96.4 301.8" stroke="url(#quotaArcPrimary)" stroke-width="13" stroke-linecap="round"/>
+
+  <!-- Leading Radar Sweep Beam -->
+  <line x1="256" y1="256" x2="388.3" y2="173.3" stroke="url(#beamStroke)" stroke-width="4.5" stroke-linecap="round"/>
+
+  <!-- Squad Operator Blip 1: Live Primary Operator (Emerald, inside sweep sector) -->
+  <circle cx="332.3" cy="171.3" r="19" stroke="#10B981" stroke-opacity="0.34" stroke-width="2"/>
+  <circle cx="332.3" cy="171.3" r="12.5" fill="#10B981" fill-opacity="0.22"/>
+  <circle cx="332.3" cy="171.3" r="7.5" fill="#10B981"/>
+  <circle cx="332.3" cy="171.3" r="3" fill="#ECFDF5"/>
+
+  <!-- Squad Operator Blip 2: Active Teammate (Sky-Cyan, inner-right orbit) -->
+  <circle cx="335.6" cy="309.7" r="13" stroke="#38BDF8" stroke-opacity="0.32" stroke-width="1.8"/>
+  <circle cx="335.6" cy="309.7" r="6" fill="#38BDF8"/>
+  <circle cx="335.6" cy="309.7" r="2.2" fill="#E0F2FE"/>
+
+  <!-- Squad Operator Blip 3: Independent Pool Node (Platinum, mid-left orbit r=122) -->
+  <circle cx="152.5" cy="191.3" r="9" fill="#0B0B0E" stroke="#52525E" stroke-width="2.2"/>
+  <circle cx="152.5" cy="191.3" r="4.5" fill="#FAFAFA"/>
+
+  <!-- Zero-Gravity Machined Core Hub -->
+  <circle cx="256" cy="256" r="21" fill="#0C0C10" stroke="#32323D" stroke-width="2.5"/>
+  <circle cx="256" cy="256" r="9.5" fill="#10B981"/>
+  <circle cx="256" cy="256" r="3.8" fill="#FAFAFA"/>
 </svg>
