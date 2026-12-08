@@ -964,6 +964,131 @@ export function handleDashboardHtml(url?: URL): Response {
       color: var(--fg);
     }
 
+    /* Native Antigravity "Simple" Usage Popover Cards */
+    .simple-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+      gap: 14px;
+    }
+    .ag-simple-card {
+      background: #1b1b1f;
+      border: 1px solid #2b2b31;
+      border-radius: 11px;
+      padding: 12px 16px 15px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+      position: relative;
+      transition: border-color 0.16s ease;
+    }
+    .ag-simple-card:hover {
+      border-color: #3a3a42;
+    }
+    .ag-simple-card.dimmed {
+      opacity: 0.56;
+    }
+    .ag-s-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 9px;
+      margin-bottom: 11px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .ag-s-ident {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .ag-s-dot {
+      width: 6.5px;
+      height: 6.5px;
+      border-radius: 50%;
+      background: #4b4b53;
+      flex-shrink: 0;
+    }
+    .ag-s-dot.online {
+      background: #63b86b;
+    }
+    .ag-s-dot.online.live {
+      animation: livePulse 2.4s ease-in-out infinite;
+    }
+    .ag-s-acct {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #b4b4bc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ag-s-acct.self {
+      color: #e4e4e7;
+    }
+    .ag-s-who {
+      font-size: 12px;
+      color: #787882;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ag-s-group + .ag-s-group {
+      margin-top: 14px;
+    }
+    .ag-s-gtitle {
+      font-size: 13px;
+      font-weight: 600;
+      color: #f4f4f6;
+      letter-spacing: -0.005em;
+      margin-bottom: 8px;
+    }
+    .ag-s-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .ag-s-row + .ag-s-row {
+      margin-top: 9px;
+    }
+    .ag-s-left {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .ag-s-bname {
+      font-size: 12.5px;
+      color: #9b9ba4;
+      font-weight: 400;
+      line-height: 1.35;
+    }
+    .ag-s-reset {
+      font-size: 11.5px;
+      color: #76767f;
+      line-height: 1.35;
+      font-variant-numeric: tabular-nums;
+    }
+    .ag-s-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      padding-top: 1px;
+    }
+    .ag-s-pct {
+      font-size: 12.5px;
+      color: #9b9ba4;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .ag-s-ring {
+      width: 16px;
+      height: 16px;
+      display: block;
+      flex-shrink: 0;
+    }
+
     /* Quota Progress Sections with Liquid Shimmer */
     .q-section { margin-bottom: 12px; }
     .q-section:last-of-type { margin-bottom: 10px; }
@@ -1735,6 +1860,10 @@ export function handleDashboardHtml(url?: URL): Response {
 
       <div class="toolbar">
         <div class="seg-group" role="tablist" aria-label="View mode">
+          <button class="seg-btn" id="viewBtnSimple" onclick="setViewMode('simple')">
+            <svg class="svg-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 3.5a8.5 8.5 0 0 1 8.5 8.5"></path></svg>
+            <span>Simple</span>
+          </button>
           <button class="seg-btn" id="viewBtnCards" onclick="setViewMode('cards')">
             <svg class="svg-icon" style="width:13px;height:13px;" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
             <span>Cards</span>
@@ -1772,7 +1901,7 @@ export function handleDashboardHtml(url?: URL): Response {
       <div id="accountsViewport"></div>
       <div id="hiddenGridWrap"></div>
 
-      <div class="chart-panel spotlight-box">
+      <div class="chart-panel spotlight-box" id="mainChartPanel">
         <div class="chart-head">
           <div class="chart-head-left">
             <div class="seg-group" role="tablist" aria-label="Telemetry Plot Mode">
@@ -2168,7 +2297,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
     function setViewMode(mode) {
       const prev = viewMode;
-      viewMode = (mode === 'table' || mode === 'analysis') ? mode : 'cards';
+      viewMode = (mode === 'simple' || mode === 'table' || mode === 'analysis') ? mode : 'cards';
       localStorage.setItem('agy_view_mode', viewMode);
       playEntranceNext = true;
       if (viewMode === 'analysis' && chartMode !== 'users') {
@@ -2179,7 +2308,7 @@ export function handleDashboardHtml(url?: URL): Response {
         localStorage.setItem('agy_chart_mode', 'headroom');
       }
       renderDashboard();
-      renderChart();
+      if (viewMode !== 'simple') renderChart();
     }
 
     function setSortMode(mode) {
@@ -2643,6 +2772,35 @@ export function handleDashboardHtml(url?: URL): Response {
       ];
     }
 
+    const SIMPLE_RING_CIRC = 41.469; // 2 * Math.PI * 6.6
+
+    function simpleRingColor(frac) {
+      if (frac < 0.15) return '#e5534b';
+      if (frac < 0.4) return '#e5a03b';
+      return '#63b86b';
+    }
+
+    function nativeGroupTitle(name) {
+      const s = String(name || '');
+      if (/claude|gpt/i.test(s)) return 'Claude and GPT models';
+      if (/gemini/i.test(s)) return 'Gemini Models';
+      return s;
+    }
+
+    function nativeBucketLabel(name, windowStr) {
+      if (windowStr === 'weekly' || /weekly/i.test(name)) return 'Weekly limit';
+      if (windowStr === '5h' || /five hour|5h/i.test(name)) return '5h limit';
+      return name;
+    }
+
+    function orderBucketsWeeklyFirst(buckets) {
+      return [...(buckets || [])].sort((a, b) => {
+        const aW = a.window === 'weekly' || String(a.id || '').endsWith('-weekly') ? 0 : 1;
+        const bW = b.window === 'weekly' || String(b.id || '').endsWith('-weekly') ? 0 : 1;
+        return aW - bW;
+      });
+    }
+
     function shortBucketLabel(name, windowStr) {
       if (windowStr === '5h' || /five hour|5h/i.test(name)) return '5h window';
       if (windowStr === 'weekly' || /weekly/i.test(name)) return 'Weekly';
@@ -2888,6 +3046,35 @@ export function handleDashboardHtml(url?: URL): Response {
           fillEl.style.background = statusColor(frac);
         }
       });
+
+      document.querySelectorAll('[data-simple-synced="1"]').forEach((wrap) => {
+        const origSec = Number(wrap.getAttribute('data-orig-sec') || 0);
+        const origFrac = Number(wrap.getAttribute('data-orig-frac') || 1);
+        const autoR = wrap.getAttribute('data-auto-reset') === '1';
+        const remSec = Math.max(0, origSec - elapsedSec);
+        const justReset = origSec > 0 && remSec === 0;
+        const frac = Math.max(0, Math.min(1, (autoR || justReset) ? 1 : origFrac));
+        const pct = Math.round(frac * 100);
+
+        const resetEl = wrap.querySelector('[data-role="s-reset"]');
+        const pctEl = wrap.querySelector('[data-role="s-pct"]');
+        const arcEl = wrap.querySelector('[data-role="s-arc"]');
+
+        if (resetEl) {
+          if (remSec > 0 && pct < 100 && !autoR && !justReset) {
+            resetEl.textContent = 'Resets in ' + formatShortDur(remSec);
+            resetEl.style.display = '';
+          } else {
+            resetEl.textContent = '';
+            resetEl.style.display = 'none';
+          }
+        }
+        if (pctEl) pctEl.textContent = pct + '% left';
+        if (arcEl) {
+          arcEl.setAttribute('stroke-dashoffset', (SIMPLE_RING_CIRC * (1 - frac)).toFixed(2));
+          arcEl.setAttribute('stroke', simpleRingColor(frac));
+        }
+      });
     }
 
     function renderDashboard() {
@@ -2897,10 +3084,17 @@ export function handleDashboardHtml(url?: URL): Response {
       const doEntrance = playEntranceNext;
       playEntranceNext = false;
 
+      const vSimpBtn = document.getElementById('viewBtnSimple');
+      if (vSimpBtn) vSimpBtn.classList.toggle('active', viewMode === 'simple');
       document.getElementById('viewBtnCards').classList.toggle('active', viewMode === 'cards');
       document.getElementById('viewBtnTable').classList.toggle('active', viewMode === 'table');
       const vAnaBtn = document.getElementById('viewBtnAnalysis');
       if (vAnaBtn) vAnaBtn.classList.toggle('active', viewMode === 'analysis');
+      const isSimpleZen = viewMode === 'simple';
+      const ribbonEl = document.getElementById('telemetryRibbon');
+      const chartPanelEl = document.getElementById('mainChartPanel');
+      if (ribbonEl) ribbonEl.style.display = isSimpleZen ? 'none' : '';
+      if (chartPanelEl) chartPanelEl.style.display = isSimpleZen ? 'none' : '';
       const sortWrapEl = document.getElementById('toolbarSortWrap');
       const anaWrapEl = document.getElementById('toolbarAnalysisWrap');
       if (sortWrapEl) sortWrapEl.style.display = viewMode === 'analysis' ? 'none' : 'flex';
@@ -3326,6 +3520,96 @@ export function handleDashboardHtml(url?: URL): Response {
         '</div>';
       }
 
+      function renderSimpleCard(m, idx, inHiddenTray) {
+        const allAccts = Array.isArray(m.accounts) ? m.accounts : [];
+        const selectedAcct = allAccts[0] || null;
+        const displayGroups = selectedAcct && selectedAcct.groups && selectedAcct.groups.length > 0
+          ? selectedAcct.groups
+          : ((m.groups && m.groups.length > 0) ? m.groups : defaultGroupsPlaceholder());
+        const displayCredits = selectedAcct ? (selectedAcct.remainingCredits ?? 0) : (m.remainingCredits ?? 0);
+        const isAcctActive = selectedAcct ? Boolean(selectedAcct.isActive) : Boolean(m.isOnline);
+        const isAcctLiveNow = selectedAcct ? Boolean(selectedAcct.isLiveNow) : Boolean(m.isLiveNow);
+        const isAcctNoSync = selectedAcct
+          ? (selectedAcct.isNoSync !== undefined ? Boolean(selectedAcct.isNoSync) : selectedAcct.syncState !== 'active')
+          : Boolean(m.isNoSync);
+        const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
+        const lastUser = m.lastUser || null;
+
+        let whoSub = '';
+        if (!m.hasSynced) {
+          whoSub = '· Awaiting sync';
+        } else if (m.userCollision && activeUsers.length >= 2) {
+          whoSub = '· <span style="color:#f87171;">' + escapeHtml(activeUsers.join(' & ')) + '</span>';
+        } else if (isAcctActive && activeUsers[0]) {
+          whoSub = '· ' + escapeHtml(activeUsers[0]);
+        } else if (isAcctNoSync) {
+          whoSub = lastUser && lastUser.name ? ('· ' + escapeHtml(lastUser.name) + ' (no sync)') : '· No sync';
+        } else if (lastUser && lastUser.name) {
+          whoSub = '· ' + escapeHtml(lastUser.name);
+        }
+
+        const dotClass = isAcctActive ? (isAcctLiveNow ? ' online live' : ' online') : '';
+        const headLeftHtml = renamingMemberId === m.id
+          ? '<input id="inlineRenameInput" class="inline-edit-input" value="' + escapeHtml(m.displayName) + '" maxlength="40" onclick="event.stopPropagation()" />' +
+            '<button class="btn btn-sm btn-primary" onclick="submitInlineRename(\\'' + escapeHtml(m.id) + '\\')">Save</button>' +
+            '<button class="btn btn-sm btn-ghost" onclick="cancelInlineRename(event)">Cancel</button>'
+          : '<span class="ag-s-dot' + dotClass + '"></span>' +
+            '<span class="ag-s-acct' + (m.isSelf ? ' self' : '') + '">' + escapeHtml(m.displayName) + '</span>' +
+            (whoSub ? ('<span class="ag-s-who">' + whoSub + '</span>') : '');
+
+        const groupsHtml = !m.hasSynced
+          ? '<div style="font-size:12px;color:#76767f;padding:4px 0;">Awaiting initial sync</div>'
+          : displayGroups.map(g => {
+              const ordered = orderBucketsWeeklyFirst(g.buckets || []);
+              const rowsHtml = ordered.map(b => {
+                const origReset = b.resets_in_seconds || 0;
+                const remSec = Math.max(0, origReset - elapsedSec);
+                const justResetLive = origReset > 0 && remSec === 0;
+                const baseFrac = b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+                const frac = Math.max(0, Math.min(1, (b.was_auto_reset || justResetLive) ? 1 : baseFrac));
+                const pct = Math.round(frac * 100);
+                const showReset = remSec > 0 && pct < 100 && !b.was_auto_reset && !justResetLive;
+                const dashOffset = (SIMPLE_RING_CIRC * (1 - frac)).toFixed(2);
+                const ringCol = simpleRingColor(frac);
+
+                return '<div class="ag-s-row" data-simple-synced="1" data-orig-sec="' + origReset + '" data-orig-frac="' + baseFrac + '" data-auto-reset="' + (b.was_auto_reset ? '1' : '0') + '">' +
+                  '<div class="ag-s-left">' +
+                    '<span class="ag-s-bname">' + escapeHtml(nativeBucketLabel(b.name, b.window)) + '</span>' +
+                    '<span class="ag-s-reset" data-role="s-reset" style="' + (showReset ? '' : 'display:none;') + '">' +
+                      (showReset ? escapeHtml('Resets in ' + formatShortDur(remSec)) : '') +
+                    '</span>' +
+                  '</div>' +
+                  '<div class="ag-s-right">' +
+                    '<span class="ag-s-pct" data-role="s-pct">' + pct + '% left</span>' +
+                    '<svg class="ag-s-ring" viewBox="0 0 18 18" aria-hidden="true">' +
+                      '<circle cx="9" cy="9" r="6.6" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="2.1" />' +
+                      '<circle data-role="s-arc" cx="9" cy="9" r="6.6" fill="none" stroke="' + ringCol + '" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="41.47" stroke-dashoffset="' + dashOffset + '" transform="rotate(-90 9 9)" />' +
+                    '</svg>' +
+                  '</div>' +
+                '</div>';
+              }).join('');
+
+              return '<div class="ag-s-group">' +
+                '<div class="ag-s-gtitle">' + escapeHtml(nativeGroupTitle(g.name)) + '</div>' +
+                rowsHtml +
+              '</div>';
+            }).join('');
+
+        const creditsRowHtml = (m.hasSynced && displayCredits > 0)
+          ? ('<div class="ag-s-group"><div class="ag-s-row"><div class="ag-s-left"><span class="ag-s-bname">AI Credits</span></div><div class="ag-s-right"><span class="ag-s-pct">' + displayCredits + ' left</span></div></div></div>')
+          : '';
+
+        const animStyle = doEntrance ? (' style="animation-delay:' + (idx * 0.045).toFixed(2) + 's;"') : '';
+        return '<div class="ag-simple-card' + (doEntrance ? ' entrance' : '') + (inHiddenTray ? ' dimmed' : '') + '"' + animStyle + '>' +
+          '<div class="ag-s-head">' +
+            '<div class="ag-s-ident">' + headLeftHtml + '</div>' +
+            buildOverflowMenu(m, inHiddenTray) +
+          '</div>' +
+          groupsHtml +
+          creditsRowHtml +
+        '</div>';
+      }
+
       if (viewMode === 'analysis') {
         document.getElementById('accountsViewport').innerHTML = renderOperatorAnalysis(visibleMembers, elapsedSec, doEntrance);
         document.getElementById('hiddenGridWrap').innerHTML = '';
@@ -3333,7 +3617,10 @@ export function handleDashboardHtml(url?: URL): Response {
         return;
       }
 
-      if (viewMode === 'table') {
+      if (viewMode === 'simple') {
+        document.getElementById('accountsViewport').innerHTML =
+          '<div class="simple-cards-grid">' + visibleMembers.map((m, idx) => renderSimpleCard(m, idx, false)).join('') + '</div>';
+      } else if (viewMode === 'table') {
         document.getElementById('accountsViewport').innerHTML = renderTable(visibleMembers, false);
       } else {
         document.getElementById('accountsViewport').innerHTML =
@@ -3346,7 +3633,9 @@ export function handleDashboardHtml(url?: URL): Response {
             (showHiddenCards ? ('Hide ' + hiddenMembers.length + ' archived account' + (hiddenMembers.length === 1 ? '' : 's')) : ('Show ' + hiddenMembers.length + ' hidden account' + (hiddenMembers.length === 1 ? '' : 's'))) +
           '</button>' +
           (showHiddenCards
-            ? (viewMode === 'table'
+            ? (viewMode === 'simple'
+                ? ('<div class="simple-cards-grid">' + hiddenMembers.map((m, idx) => renderSimpleCard(m, idx, true)).join('') + '</div>')
+                : viewMode === 'table'
                 ? renderTable(hiddenMembers, true)
                 : ('<div class="cards-grid">' + hiddenMembers.map((m, idx) => renderCard(m, idx, true)).join('') + '</div>'))
             : '');

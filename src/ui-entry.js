@@ -11,7 +11,7 @@ let setupTab = 'join';
 let showInviteBox = false;
 let showHiddenCards = false;
 let sortMode = 'best5h'; // 'best5h' | 'recent'
-let sideViewMode = 'cards'; // 'cards' | 'analysis'
+let sideViewMode = 'simple'; // 'simple' | 'cards' | 'analysis'
 let sideAnaRange = '24h'; // '6h' | '24h' | '7d'
 let sideChartMode = 'g5'; // 'g5' | 'gw' | 'vel' | 'users'
 const SIDE_RANGE_MS = { '6h': 6 * 3600000, '24h': 24 * 3600000, '7d': 7 * 86400000 };
@@ -886,6 +886,35 @@ function renderSideAnalysisView(visibleMembers, elapsedSec) {
     </div>`;
 }
 
+const SIDE_RING_CIRC = 41.469; // 2 * Math.PI * 6.6
+
+function simpleRingColor(frac) {
+  if (frac < 0.15) return '#e5534b';
+  if (frac < 0.4) return '#e5a03b';
+  return '#63b86b';
+}
+
+function nativeGroupTitle(name) {
+  const s = String(name || '');
+  if (/claude|gpt/i.test(s)) return 'Claude and GPT models';
+  if (/gemini/i.test(s)) return 'Gemini Models';
+  return s;
+}
+
+function nativeBucketLabel(name, windowStr) {
+  if (windowStr === 'weekly' || /weekly/i.test(name)) return 'Weekly limit';
+  if (windowStr === '5h' || /five hour|5h/i.test(name)) return '5h limit';
+  return name;
+}
+
+function orderBucketsWeeklyFirst(buckets) {
+  return [...(buckets || [])].sort((a, b) => {
+    const aW = a.window === 'weekly' || String(a.id || '').endsWith('-weekly') ? 0 : 1;
+    const bW = b.window === 'weekly' || String(b.id || '').endsWith('-weekly') ? 0 : 1;
+    return aW - bW;
+  });
+}
+
 function renderLocalPreviewCard(localPreview) {
   if (!localPreview || !Array.isArray(localPreview.groups) || localPreview.groups.length === 0) {
     return '';
@@ -1068,7 +1097,7 @@ function render() {
   const miniRibbonHtml =
     visibleMembers.length >= 1
       ? `${
-          visibleMembers.length >= 2
+          sideViewMode !== 'simple' && visibleMembers.length >= 2
             ? `<div class="mini-ribbon spotlight-box">
                 <div class="mini-cell">
                   <div class="mini-kicker">Best Usable 5h</div>
@@ -1089,6 +1118,7 @@ function render() {
         }
         <div class="bar-row">
           <div class="seg-group">
+            <button class="seg-btn ${sideViewMode === 'simple' ? 'active' : ''}" data-side-view="simple">Simple</button>
             <button class="seg-btn ${sideViewMode === 'cards' ? 'active' : ''}" data-side-view="cards">Cards</button>
             <button class="seg-btn ${sideViewMode === 'analysis' ? 'active' : ''}" data-side-view="analysis">Analysis</button>
           </div>
@@ -1269,14 +1299,121 @@ function render() {
     </div>`;
   }
 
-  const cardsHtml = visibleMembers.map((m) => renderMemberCard(m, false)).join('');
+  function renderSimpleMemberCard(m, inHiddenTray) {
+    const selAcct = (Array.isArray(m.accounts) && m.accounts[0]) || null;
+    const dispGroups = selAcct?.groups?.length ? selAcct.groups : m.groups || [];
+    const dispCredits = selAcct ? selAcct.remainingCredits ?? 0 : m.remainingCredits ?? 0;
+    const isAcctActive = selAcct ? Boolean(selAcct.isActive) : Boolean(m.isOnline);
+    const isAcctLiveNow = selAcct ? Boolean(selAcct.isLiveNow) : Boolean(m.isLiveNow);
+    const isAcctNoSync = selAcct
+      ? selAcct.isNoSync !== undefined
+        ? Boolean(selAcct.isNoSync)
+        : selAcct.syncState !== 'active'
+      : Boolean(m.isNoSync);
+    const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
+    const lastUser = m.lastUser || null;
+
+    let whoSub = '';
+    if (!m.hasSynced) {
+      whoSub = '· Awaiting sync';
+    } else if (m.userCollision && activeUsers.length >= 2) {
+      whoSub = `· <span style="color:#f87171;">${escapeHtml(activeUsers.join(' & '))}</span>`;
+    } else if (isAcctActive && activeUsers[0]) {
+      whoSub = `· ${escapeHtml(activeUsers[0])}`;
+    } else if (isAcctNoSync) {
+      whoSub = lastUser?.name ? `· ${escapeHtml(lastUser.name)} (no sync)` : '· No sync';
+    } else if (lastUser?.name) {
+      whoSub = `· ${escapeHtml(lastUser.name)}`;
+    }
+
+    const isMenuOpen = openMenuMemberId === m.id;
+    const menuHtml = `<div class="menu-wrap">
+      <button class="menu-btn ${isMenuOpen ? 'open' : ''}" data-open-menu="${escapeHtml(m.id)}" title="Options">${ICONS.dots}</button>
+      ${
+        isMenuOpen
+          ? `<div class="menu-pop">
+              <button class="menu-item" data-start-rename="${escapeHtml(m.id)}"><span>Rename card</span></button>
+              <button class="menu-item" data-cycle-plan="${escapeHtml(m.id)}" data-cur-plan="${escapeHtml(m.planOverride || '')}"><span>Cycle plan</span><span class="mono" style="font-size:10px;color:var(--fg-subtle);">${escapeHtml(m.planOverride || 'Auto')}</span></button>
+              ${
+                m.isSelf
+                  ? `<button class="menu-item" data-action="switch-cli"><span>Switch CLI account</span></button>`
+                  : ''
+              }
+              <div class="menu-sep"></div>
+              <button class="menu-item" data-vis-mem="${escapeHtml(m.id)}" data-vis-acct="" data-vis-hide="${inHiddenTray ? '0' : '1'}"><span>${inHiddenTray ? 'Unhide card' : 'Hide from room'}</span></button>
+            </div>`
+          : ''
+      }
+    </div>`;
+
+    const headLeftHtml =
+      renamingMemberId === m.id
+        ? `<input id="renameInput" class="inline-inp" value="${escapeHtml(m.displayName)}" maxlength="40" />
+           <button class="btn btn-primary" style="height:21px;padding:0 6px;font-size:10.5px;" data-save-rename="${escapeHtml(m.id)}">Save</button>
+           <button class="btn" style="height:21px;padding:0 6px;font-size:10.5px;" data-cancel-rename="1">Cancel</button>`
+        : `<span class="ag-s-dot ${isAcctActive ? 'online' : ''} ${isAcctLiveNow ? 'live' : ''}"></span>
+           <span class="ag-s-acct ${m.isSelf ? 'self' : ''}">${escapeHtml(m.displayName)}</span>
+           ${whoSub ? `<span class="ag-s-who">${whoSub}</span>` : ''}`;
+
+    const groupsHtml = !m.hasSynced
+      ? `<div style="font-size:11.5px;color:#76767f;padding:3px 0;">Awaiting initial sync</div>`
+      : dispGroups
+          .map((g) => {
+            const rows = orderBucketsWeeklyFirst(g.buckets || [])
+              .map((b) => {
+                const origSec = b.resets_in_seconds || 0;
+                const remSec = Math.max(0, origSec - elapsedSec);
+                const autoReset = b.was_auto_reset || (origSec > 0 && remSec === 0);
+                const baseFrac = b.effective_remaining_fraction ?? b.remaining_fraction ?? 1;
+                const frac = Math.max(0, Math.min(1, autoReset ? 1 : baseFrac));
+                const pct = Math.round(frac * 100);
+                const showReset = remSec > 0 && pct < 100 && !autoReset;
+                const dashOffset = (SIDE_RING_CIRC * (1 - frac)).toFixed(2);
+                const ringCol = simpleRingColor(frac);
+
+                return `<div class="ag-s-row" data-simple-synced="1" data-orig-sec="${origSec}" data-orig-frac="${baseFrac}" data-auto-reset="${b.was_auto_reset ? '1' : '0'}">
+                  <div class="ag-s-left">
+                    <span class="ag-s-bname">${escapeHtml(nativeBucketLabel(b.name, b.window))}</span>
+                    <span class="ag-s-reset" data-role="s-reset" style="${showReset ? '' : 'display:none;'}">${showReset ? escapeHtml(`Resets in ${formatShortDur(remSec)}`) : ''}</span>
+                  </div>
+                  <div class="ag-s-right">
+                    <span class="ag-s-pct" data-role="s-pct">${pct}% left</span>
+                    <svg class="ag-s-ring" viewBox="0 0 18 18" aria-hidden="true">
+                      <circle cx="9" cy="9" r="6.6" fill="none" stroke="rgba(255,255,255,0.13)" stroke-width="2.1" />
+                      <circle data-role="s-arc" cx="9" cy="9" r="6.6" fill="none" stroke="${ringCol}" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="41.47" stroke-dashoffset="${dashOffset}" transform="rotate(-90 9 9)" />
+                    </svg>
+                  </div>
+                </div>`;
+              })
+              .join('');
+            return `<div class="ag-s-group"><div class="ag-s-gtitle">${escapeHtml(nativeGroupTitle(g.name))}</div>${rows}</div>`;
+          })
+          .join('');
+
+    const creditsHtml =
+      m.hasSynced && dispCredits > 0
+        ? `<div class="ag-s-group"><div class="ag-s-row"><div class="ag-s-left"><span class="ag-s-bname">AI Credits</span></div><div class="ag-s-right"><span class="ag-s-pct">${dispCredits} left</span></div></div></div>`
+        : '';
+
+    return `<div class="ag-simple-card ${inHiddenTray ? 'dimmed' : ''}">
+      <div class="ag-s-head">
+        <div class="ag-s-ident">${headLeftHtml}</div>
+        ${menuHtml}
+      </div>
+      ${groupsHtml}
+      ${creditsHtml}
+    </div>`;
+  }
+
+  const activeCardRenderer = sideViewMode === 'simple' ? renderSimpleMemberCard : renderMemberCard;
+  const cardsHtml = visibleMembers.map((m) => activeCardRenderer(m, false)).join('');
   const hiddenSectionHtml =
     hiddenMembers.length > 0
       ? `<button class="hidden-toggle" data-action="toggle-hidden-cards">${
           showHiddenCards
             ? `Hide ${hiddenMembers.length} archived card${hiddenMembers.length === 1 ? '' : 's'}`
             : `Show ${hiddenMembers.length} hidden card${hiddenMembers.length === 1 ? '' : 's'}`
-        }</button>${showHiddenCards ? hiddenMembers.map((m) => renderMemberCard(m, true)).join('') : ''}`
+        }</button>${showHiddenCards ? hiddenMembers.map((m) => activeCardRenderer(m, true)).join('') : ''}`
       : '';
 
   let rotationBannerHtml = '';
@@ -1370,7 +1507,7 @@ function render() {
         ? renderSideAnalysisView(visibleMembers, elapsedSec)
         : `${cardsHtml || (hiddenMembers.length === 0 ? renderLocalPreviewCard(currentState.localPreview) : '')}${hiddenSectionHtml}`
     }
-    ${renderSideTelemetryCard(visibleMembers, elapsedSec)}
+    ${sideViewMode === 'simple' ? '' : renderSideTelemetryCard(visibleMembers, elapsedSec)}
   `;
   bindEvents();
   updateSpotlights();
@@ -1406,6 +1543,35 @@ function tickLiveDomOnly() {
       fillEl.style.background = statusColor(frac);
     }
   });
+
+  document.querySelectorAll('[data-simple-synced="1"]').forEach((wrap) => {
+    const origSec = Number(wrap.getAttribute('data-orig-sec') || 0);
+    const origFrac = Number(wrap.getAttribute('data-orig-frac') || 1);
+    const autoR = wrap.getAttribute('data-auto-reset') === '1';
+    const remSec = Math.max(0, origSec - elapsedSec);
+    const justReset = origSec > 0 && remSec === 0;
+    const frac = Math.max(0, Math.min(1, autoR || justReset ? 1 : origFrac));
+    const pct = Math.round(frac * 100);
+
+    const resetEl = wrap.querySelector('[data-role="s-reset"]');
+    const pctEl = wrap.querySelector('[data-role="s-pct"]');
+    const arcEl = wrap.querySelector('[data-role="s-arc"]');
+
+    if (resetEl) {
+      if (remSec > 0 && pct < 100 && !autoR && !justReset) {
+        resetEl.textContent = `Resets in ${formatShortDur(remSec)}`;
+        resetEl.style.display = '';
+      } else {
+        resetEl.textContent = '';
+        resetEl.style.display = 'none';
+      }
+    }
+    if (pctEl) pctEl.textContent = `${pct}% left`;
+    if (arcEl) {
+      arcEl.setAttribute('stroke-dashoffset', (SIDE_RING_CIRC * (1 - frac)).toFixed(2));
+      arcEl.setAttribute('stroke', simpleRingColor(frac));
+    }
+  });
 }
 
 function bindEvents() {
@@ -1436,10 +1602,10 @@ function bindEvents() {
 
   document.querySelectorAll('[data-side-view]').forEach((btn) => {
     btn.onclick = () => {
-      const next = btn.getAttribute('data-side-view') || 'cards';
+      const next = btn.getAttribute('data-side-view') || 'simple';
       sideViewMode = next;
       if (next === 'analysis' && sideChartMode !== 'users') sideChartMode = 'users';
-      else if (next === 'cards' && sideChartMode === 'users') sideChartMode = 'g5';
+      else if (next !== 'analysis' && sideChartMode === 'users') sideChartMode = 'g5';
       render();
     };
   });

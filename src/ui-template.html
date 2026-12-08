@@ -633,6 +633,58 @@
     .sp-hm-cell {
       height: 14px; border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.04);
     }
+
+    /* Native Antigravity "Simple" Usage Cards */
+    .ag-simple-card {
+      background: #1b1b1f;
+      border: 1px solid #2b2b31;
+      border-radius: 10px;
+      padding: 11px 13px 13px;
+      margin-bottom: 8px;
+      position: relative;
+      transition: border-color 0.14s ease;
+    }
+    .ag-simple-card:hover { border-color: #3a3a42; }
+    .ag-simple-card.dimmed { opacity: 0.55; }
+    .ag-s-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding-bottom: 8px; margin-bottom: 9px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .ag-s-ident {
+      display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden;
+    }
+    .ag-s-dot {
+      width: 6px; height: 6px; border-radius: 50%; background: #4b4b53; flex-shrink: 0;
+    }
+    .ag-s-dot.online { background: #63b86b; }
+    .ag-s-dot.online.live { animation: livePulse 2.4s ease-in-out infinite; }
+    .ag-s-acct {
+      font-size: 12px; font-weight: 500; color: #b4b4bc;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ag-s-acct.self { color: #e4e4e7; }
+    .ag-s-who {
+      font-size: 11.5px; color: #787882;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .ag-s-group + .ag-s-group { margin-top: 12px; }
+    .ag-s-gtitle {
+      font-size: 12.5px; font-weight: 600; color: #f4f4f6;
+      letter-spacing: -0.005em; margin-bottom: 7px;
+    }
+    .ag-s-row {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    }
+    .ag-s-row + .ag-s-row { margin-top: 8px; }
+    .ag-s-left { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .ag-s-bname { font-size: 12px; color: #9b9ba4; line-height: 1.35; }
+    .ag-s-reset { font-size: 11px; color: #76767f; line-height: 1.35; font-variant-numeric: tabular-nums; }
+    .ag-s-right {
+      display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; padding-top: 1px;
+    }
+    .ag-s-pct { font-size: 12px; color: #9b9ba4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .ag-s-ring { width: 15px; height: 15px; display: block; flex-shrink: 0; }
     .toast {
       position: fixed; bottom: 10px; right: 10px; background: var(--surface-2); color: var(--fg);
       border: 1px solid var(--border-strong); border-radius: 5px; padding: 6px 10px;
