@@ -16,6 +16,7 @@ let sideAnaRange = '24h'; // '6h' | '24h' | '7d'
 let sideChartMode = 'g5'; // 'g5' | 'gw' | 'vel' | 'users'
 const SIDE_RANGE_MS = { '6h': 6 * 3600000, '24h': 24 * 3600000, '7d': 7 * 86400000 };
 const sideMutedIds = new Set();
+const dismissedSideRotKeys = new Set();
 const SIDE_PALETTE = ['#38bdf8', '#10b981', '#f59e0b', '#a78bfa', '#fb7185', '#e4e4e7'];
 let activeSidePlot = null;
 let openMenuMemberId = '';
@@ -577,6 +578,17 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
     grid += `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="rgba(239,68,68,0.34)" stroke-width="1" stroke-dasharray="3 2" />`;
 
     const showSideFill = activeMetas.length <= 2;
+    const sideOt = currentState?.roomData?.operatorTelemetry || { operators: [], accounts: [], models: [], events: [] };
+    const sideEvByAcct = {};
+    (sideOt.events || []).forEach((ev) => {
+      const aName = (sideOt.accounts || [])[ev[2]];
+      const modName = (sideOt.models || [])[ev[3]] || '';
+      if (!aName || modName === 'Pre-sync (Tagged)') return;
+      const opName = (sideOt.operators || [])[ev[1]] || '';
+      if (!sideEvByAcct[aName]) sideEvByAcct[aName] = [];
+      sideEvByAcct[aName].push({ t: ev[0], op: opName });
+    });
+
     activeMetas.forEach((s, idx) => {
       const nodes = synthesizeSideNodes(s.allPts, minT, nowT, s.liveVal, {
         resetAtMs: s.resetAtMs,
@@ -590,14 +602,61 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
         defs += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.stroke}" stop-opacity="0.14"/><stop offset="100%" stop-color="${s.stroke}" stop-opacity="0"/></linearGradient>`;
         body += `<path d="${sp.areaD}" fill="url(#${gid})" />`;
       }
-      body += `<path d="${sp.lineD}" fill="none" stroke="${s.stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`;
+
+      let preSyncEval = null;
+      const firstRaw = s.allPts[0] || null;
       const startPt = sp.pts[0];
+      const winStartT = s.resetAtMs > nowT && s.windowMs > 0 ? s.resetAtMs - s.windowMs : 0;
+      if (
+        firstRaw &&
+        startPt &&
+        winStartT > 0 &&
+        firstRaw.t > winStartT + 60000 &&
+        firstRaw.t - winStartT < s.windowMs &&
+        firstRaw.val < 98.5 &&
+        startPt.t > minT + 15000
+      ) {
+        const aT0 = Math.max(minT, winStartT);
+        const aV0 =
+          winStartT >= minT
+            ? 100
+            : 100 + (firstRaw.val - 100) * ((minT - winStartT) / Math.max(1, firstRaw.t - winStartT));
+        const xA0 = toX(aT0).toFixed(1);
+        const yA0 = toY(aV0).toFixed(1);
+        body += `<line x1="${xA0}" y1="${yA0}" x2="${startPt.x.toFixed(1)}" y2="${startPt.y.toFixed(1)}" stroke="${s.stroke}" stroke-width="1.25" stroke-dasharray="2.5 2.5" stroke-opacity="0.52" />`;
+        preSyncEval = (t) => {
+          const r = (t - winStartT) / Math.max(1, firstRaw.t - winStartT);
+          return Math.max(0, Math.min(100, 100 + (firstRaw.val - 100) * Math.max(0, Math.min(1, r))));
+        };
+      }
+
+      body += `<path d="${sp.lineD}" fill="none" stroke="${s.stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`;
       if (startPt && startPt.t > minT + span * 0.05) {
         body += `<circle cx="${startPt.x.toFixed(1)}" cy="${startPt.y.toFixed(1)}" r="1.9" fill="#09090b" stroke="${s.stroke}" stroke-width="1.3" />`;
       }
       const endPt = sp.pts[sp.pts.length - 1];
       body += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="2.2" fill="${s.stroke}" stroke="#09090b" stroke-width="1" />`;
-      evalSeries.push({ name: s.name, stroke: s.stroke, unit: '%', toY, evalAt: sp.evalAt });
+      const evList = sideEvByAcct[s.name] || [];
+      evalSeries.push({
+        name: s.name,
+        stroke: s.stroke,
+        unit: '%',
+        toY,
+        evalAt: (t) => (preSyncEval && t < sp.pts[0].t ? preSyncEval(t) : sp.evalAt(t)),
+        whoAt: (t) => {
+          if (preSyncEval && t < sp.pts[0].t - 15000) return 'Pre';
+          let bestOp = '';
+          let bestDist = 30 * 60 * 1000;
+          for (let k = 0; k < evList.length; k++) {
+            const d = Math.abs(evList[k].t - t);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestOp = evList[k].op;
+            }
+          }
+          return bestOp;
+        },
+      });
     });
   }
 
@@ -1220,6 +1279,45 @@ function render() {
         }</button>${showHiddenCards ? hiddenMembers.map((m) => renderMemberCard(m, true)).join('') : ''}`
       : '';
 
+  let rotationBannerHtml = '';
+  if (selfMember && selfMember.hasSynced && !currentState.cliAccountMismatch) {
+    const selfU = getSideUsable5h(selfMember, elapsedSec);
+    if (selfU.usable5h >= 0 && selfU.usable5h <= 0.30) {
+      const altPool = visibleMembers
+        .filter((cand) => {
+          if (cand.id === selfMember.id || !cand.hasSynced || cand.userCollision) return false;
+          const occOther = Boolean(cand.isOnline && cand.activeUsers?.length && !cand.isSelf);
+          if (occOther) return false;
+          const u = getSideUsable5h(cand, elapsedSec);
+          return !u.isWeeklyCapped && u.usable5h >= 0.75;
+        })
+        .map((cand) => {
+          const u = getSideUsable5h(cand, elapsedSec);
+          return {
+            name: cand.displayName,
+            usablePct: Math.round(u.usable5h * 100),
+            gwPct: u.effGw !== null ? Math.round(u.effGw * 100) : 100,
+          };
+        })
+        .sort((a, b) => b.usablePct - a.usablePct || b.gwPct - a.gwPct)[0];
+
+      if (altPool) {
+        const rotKey = `${selfMember.id}:${getSideBucketResetMs(selfMember, 'g5') || 'cur'}`;
+        if (!dismissedSideRotKeys.has(rotKey)) {
+          rotationBannerHtml = `<div class="rot-banner">
+            <span style="min-width:0;">
+              <b>${escapeHtml(selfMember.displayName)}</b> at <b class="mono">${Math.round(selfU.usable5h * 100)}%</b> 5h · Free pool: <b>${escapeHtml(altPool.name)}</b> (<b class="mono" style="color:#6ee7b7;">${altPool.usablePct}%</b>)
+            </span>
+            <span class="btn-row" style="flex-shrink:0;">
+              <button class="btn" style="height:22px;padding:0 6px;font-size:10.5px;" ${busy ? 'disabled' : ''} data-action="switch-cli" title="Switch CLI after changing IDE account">Switch CLI</button>
+              <button class="btn btn-icon" style="height:22px;width:22px;" data-dismiss-rot="${escapeHtml(rotKey)}" title="Dismiss for this 5h window">&times;</button>
+            </span>
+          </div>`;
+        }
+      }
+    }
+  }
+
   const mismatchBannerHtml = currentState.cliAccountMismatch
     ? `<div class="warn-banner">
         <div><b>Account switched in IDE?</b> <code class="mono">${escapeHtml(currentState.mismatchEmail || 'CLI')}</code> had 0% quota change on your last prompt and is frozen at <b>No sync</b>.</div>
@@ -1264,6 +1362,7 @@ function render() {
     ${currentState.roomError ? `<div class="err-banner">${escapeHtml(currentState.roomError)}</div>` : ''}
     ${currentState.actionError ? `<div class="err-banner">${escapeHtml(currentState.actionError)}</div>` : ''}
     ${mismatchBannerHtml}
+    ${rotationBannerHtml}
     ${inviteDrawer}
     ${miniRibbonHtml}
     ${
@@ -1310,6 +1409,15 @@ function tickLiveDomOnly() {
 }
 
 function bindEvents() {
+  document.querySelectorAll('[data-dismiss-rot]').forEach((btn) => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      const rk = btn.getAttribute('data-dismiss-rot') || '';
+      if (rk) dismissedSideRotKeys.add(rk);
+      render();
+    };
+  });
+
   document.querySelectorAll('[data-open-menu]').forEach((btn) => {
     btn.onclick = (ev) => {
       ev.stopPropagation();
@@ -1385,8 +1493,16 @@ function bindEvents() {
         if (sideChartMode !== 'vel') {
           ov += `<circle cx="${cx.toFixed(1)}" cy="${s.toY(v).toFixed(1)}" r="3" fill="#09090b" stroke="${s.stroke}" stroke-width="1.6" />`;
         }
+        let opNote = '';
+        if (typeof s.whoAt === 'function') {
+          const prevV = s.evalAt(Math.max(activeSidePlot.minT, hoverT - 15 * 60000));
+          const who = s.whoAt(hoverT);
+          if (who && (v - prevV <= -0.3 || who === 'Pre')) {
+            opNote = `<span style="color:var(--fg-subtle);font-size:9px;">${escapeHtml(who)}</span>`;
+          }
+        }
         parts.push(
-          `<span style="display:inline-flex;align-items:center;gap:4px;"><span style="width:5px;height:5px;border-radius:50%;background:${s.stroke};"></span><b style="color:var(--fg);">${v.toFixed(1)}${s.unit}</b></span>`
+          `<span style="display:inline-flex;align-items:center;gap:3.5px;"><span style="width:5px;height:5px;border-radius:50%;background:${s.stroke};"></span>${opNote}<b style="color:var(--fg);">${v.toFixed(1)}${s.unit}</b></span>`
         );
       });
       spScrub.innerHTML = ov;

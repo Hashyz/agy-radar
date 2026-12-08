@@ -698,6 +698,34 @@ export function handleDashboardHtml(url?: URL): Response {
       border-radius: 3px;
       color: #fef3c7;
     }
+    .rotate-note {
+      font-size: 11px;
+      line-height: 1.35;
+      padding: 6px 8px 6px 9px;
+      border-radius: 5px;
+      background: rgba(16, 185, 129, 0.06);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      color: var(--fg-secondary);
+      margin-top: -4px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .rotate-note b { color: var(--fg); font-weight: 600; }
+    .rot-dismiss {
+      background: transparent;
+      border: none;
+      color: var(--fg-subtle);
+      font-size: 14px;
+      line-height: 1;
+      padding: 0 2px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: color 0.12s;
+    }
+    .rot-dismiss:hover { color: var(--fg); }
 
     /* Per-Card Weekly Cook Trail & Weekly-Bottleneck Badges */
     .cook-trail {
@@ -1935,6 +1963,33 @@ export function handleDashboardHtml(url?: URL): Response {
     let chartZoom = null;
     const hiddenChartIds = new Set();
     let hoveredSeriesId = '';
+    const dismissedRotationKeys = new Set(
+      JSON.parse(localStorage.getItem('agy_dismissed_rot_v1') || '[]').slice(-30)
+    );
+
+    function dismissRotationHint(ev, rotKey) {
+      if (ev) ev.stopPropagation();
+      if (rotKey) {
+        dismissedRotationKeys.add(rotKey);
+        try {
+          localStorage.setItem('agy_dismissed_rot_v1', JSON.stringify(Array.from(dismissedRotationKeys).slice(-30)));
+        } catch {}
+      }
+      renderDashboard();
+    }
+
+    function shortModelBadge(mod) {
+      const s = String(mod || '').trim();
+      if (!s) return '';
+      if (/carbon/i.test(s)) return 'Carbon';
+      if (/neon/i.test(s)) return 'Neon';
+      if (/opus/i.test(s)) return 'Opus';
+      if (/sonnet/i.test(s)) return 'Sonnet';
+      if (/gpt/i.test(s)) return 'GPT';
+      if (/flash/i.test(s)) return 'Flash';
+      if (/pro/i.test(s)) return 'Pro';
+      return s.split(/\s+/)[0].slice(0, 12);
+    }
 
     const alertedBrowserKeys = new Set();
     const CHART_PALETTE = ['#38bdf8', '#10b981', '#f59e0b', '#a78bfa', '#fb7185', '#e4e4e7'];
@@ -2871,6 +2926,28 @@ export function handleDashboardHtml(url?: URL): Response {
       const visibleMembers = sortMembersList(members.filter(m => !m.effectiveHidden), elapsedSec);
       const hiddenMembers = sortMembersList(members.filter(m => m.effectiveHidden), elapsedSec);
 
+      // Find best collision-free >= 75% usable 5h pool for rotation nudges on <= 30% actively draining cards
+      const freeHighPools = visibleMembers
+        .filter(cand => {
+          if (!cand.hasSynced || cand.userCollision) return false;
+          const actU = Array.isArray(cand.activeUsers) ? cand.activeUsers : [];
+          const occByOther = Boolean(cand.isOnline && actU.length > 0 && !cand.isSelf);
+          if (occByOther) return false;
+          const u = getUsable5hInfo(cand, elapsedSec);
+          return !u.isWeeklyCapped && u.usable5h >= 0.75;
+        })
+        .map(cand => {
+          const u = getUsable5hInfo(cand, elapsedSec);
+          return {
+            id: cand.id,
+            name: cand.displayName,
+            usablePct: Math.round(u.usable5h * 100),
+            gwPct: u.effGw !== null ? Math.round(u.effGw * 100) : 100,
+            isSelf: Boolean(cand.isSelf)
+          };
+        })
+        .sort((a, b) => (b.usablePct - a.usablePct) || (b.gwPct - a.gwPct));
+
       function buildOverflowMenu(m, inHiddenTray) {
         const isOpen = openMenuMemberId === m.id;
         const isConfirmingDel = pendingDeleteMemberId === m.id;
@@ -3036,6 +3113,27 @@ export function handleDashboardHtml(url?: URL): Response {
           '</div>';
         }
 
+        let rotateNoteHtml = '';
+        const shouldConsiderRotate =
+          m.hasSynced &&
+          isAcctActive &&
+          (m.isSelf || isAcctLiveNow) &&
+          uInfo.usable5h >= 0 &&
+          uInfo.usable5h <= 0.30;
+        if (shouldConsiderRotate) {
+          const bestAlt = freeHighPools.find(p => p.id !== m.id) || null;
+          if (bestAlt) {
+            const g5LiveMeta = getMemberLiveMetric(m, 'g5', elapsedSec);
+            const rotKey = m.id + ':' + (g5LiveMeta.resetAtMs || 'cur');
+            if (!dismissedRotationKeys.has(rotKey)) {
+              rotateNoteHtml = '<div class="rotate-note">' +
+                '<span>Low 5h (<b class="mono">' + usable5hPct + '%</b>) · Free pool ready: <b>' + escapeHtml(bestAlt.name) + '</b> (<b class="mono" style="color:#6ee7b7;">' + bestAlt.usablePct + '%</b> 5h · ' + bestAlt.gwPct + '% wk)</span>' +
+                '<button type="button" class="rot-dismiss" data-rot-key="' + escapeHtml(rotKey) + '" onclick="dismissRotationHint(event, this.getAttribute(\\'data-rot-key\\'))" title="Dismiss for this 5h window">&times;</button>' +
+              '</div>';
+            }
+          }
+        }
+
         let sharedNoteHtml = '';
         if (m.hasSynced && poolInfo && poolInfo.status === 'shared') {
           const burnParts = (poolInfo.sharedBurnBreakdown || []).map(b =>
@@ -3118,6 +3216,7 @@ export function handleDashboardHtml(url?: URL): Response {
           '</div>' +
           metaHtml +
           cookTrailHtml +
+          rotateNoteHtml +
           mismatchNoteHtml +
           sharedNoteHtml +
           sectionsHtml +
@@ -4682,6 +4781,16 @@ export function handleDashboardHtml(url?: URL): Response {
         }
 
         const hideMultiFillsByDefault = activeMetas.length >= 3;
+        const otForHover = (roomData && roomData.operatorTelemetry) || { operators: [], accounts: [], models: [], events: [] };
+        const evByAcctName = {};
+        (otForHover.events || []).forEach(ev => {
+          const aName = (otForHover.accounts || [])[ev[2]];
+          const modName = (otForHover.models || [])[ev[3]] || '';
+          if (!aName || modName === 'Pre-sync (Tagged)') return;
+          const opName = (otForHover.operators || [])[ev[1]] || '';
+          if (!evByAcctName[aName]) evByAcctName[aName] = [];
+          evByAcctName[aName].push({ t: ev[0], op: opName, mod: modName });
+        });
 
         activeMetas.forEach((s, sIdx) => {
           const gradId = 'obsGrad_' + sIdx;
@@ -4706,10 +4815,42 @@ export function handleDashboardHtml(url?: URL): Response {
             const areaOpacity = hideMultiFillsByDefault ? (isHovered ? '1' : '0') : '1';
             groupInner += '<path data-series-area="1" data-default-hide="' + (hideMultiFillsByDefault ? '1' : '0') + '" d="' + sp.areaD + '" fill="url(#' + gradId + ')" style="opacity:' + areaOpacity + ';transition:opacity 0.16s;" />';
           }
+
+          // Pre-sync 100% window-start anchor (when first recorded snapshot arrived mid-window below 98.5%)
+          let preSyncAnchorEval = null;
+          let preSyncMinT = sp.pts[0].t;
+          const firstRawPt = s.allValid[0] || null;
+          const startPt = sp.pts[0];
+          const winStartT = (!isCredits && s.resetAtMs > nowT && s.windowMs > 0) ? (s.resetAtMs - s.windowMs) : 0;
+          if (
+            firstRawPt &&
+            startPt &&
+            winStartT > 0 &&
+            firstRawPt.t > winStartT + 60000 &&
+            (firstRawPt.t - winStartT) < s.windowMs &&
+            firstRawPt.val < 98.5 &&
+            startPt.t > minT + 15000
+          ) {
+            const anchorT0 = Math.max(minT, winStartT);
+            const anchorV0 = winStartT >= minT
+              ? 100
+              : (100 + (firstRawPt.val - 100) * ((minT - winStartT) / Math.max(1, firstRawPt.t - winStartT)));
+            const xA0 = toX(anchorT0).toFixed(1);
+            const yA0 = toY(anchorV0).toFixed(1);
+            groupInner += '<line x1="' + xA0 + '" y1="' + yA0 + '" x2="' + startPt.x.toFixed(1) + '" y2="' + startPt.y.toFixed(1) + '" stroke="' + s.stroke + '" stroke-width="1.4" stroke-dasharray="3 3" stroke-opacity="0.52" />';
+            if (winStartT >= minT) {
+              groupInner += '<circle cx="' + xA0 + '" cy="' + yA0 + '" r="1.9" fill="' + s.stroke + '" fill-opacity="0.7" />';
+            }
+            preSyncMinT = anchorT0;
+            preSyncAnchorEval = (t) => {
+              const r = (t - winStartT) / Math.max(1, firstRawPt.t - winStartT);
+              return Math.max(0, Math.min(100, 100 + (firstRawPt.val - 100) * Math.max(0, Math.min(1, r))));
+            };
+          }
+
           groupInner += '<path d="' + sp.lineD + '" fill="none" stroke="' + s.stroke + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />';
 
           // Origin node dot only when an account newly joined telemetry mid-window
-          const startPt = sp.pts[0];
           if (startPt && startPt.t > minT + domainSpan * 0.04) {
             groupInner += '<circle cx="' + startPt.x.toFixed(1) + '" cy="' + startPt.y.toFixed(1) + '" r="2.3" fill="#09090b" stroke="' + s.stroke + '" stroke-width="1.5" />';
           }
@@ -4741,6 +4882,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
           contentSvg += '<g data-series-id="' + escapeHtml(s.id) + '" style="transition:opacity 0.15s;">' + groupInner + '</g>';
 
+          const acctEvList = evByAcctName[s.name] || [];
           activeChartSeries.push({
             id: s.id,
             name: s.name,
@@ -4748,11 +4890,29 @@ export function handleDashboardHtml(url?: URL): Response {
             unit: isCredits ? ' cr' : '%',
             burnRateHr: s.burnRateHr,
             resetSec: s.resetSec,
-            minBoundT: sp.pts[0].t,
+            firstSyncedT: firstRawPt ? firstRawPt.t : sp.pts[0].t,
+            minBoundT: preSyncMinT,
             maxBoundT: forecastEval ? maxT : sp.pts[sp.pts.length - 1].t,
             evalAt: (t) => {
               if (t > nowT && forecastEval) return forecastEval(t);
+              if (preSyncAnchorEval && t < sp.pts[0].t) return preSyncAnchorEval(t);
               return sp.evalAt(t);
+            },
+            whoAt: (t) => {
+              if (preSyncAnchorEval && t < sp.pts[0].t - 15000) {
+                return { op: (s.m && s.m.preSyncCook) || 'Pre-sync', mod: '' };
+              }
+              let best = null;
+              let bestDist = 32 * 60 * 1000;
+              for (let k = 0; k < acctEvList.length; k++) {
+                const d = Math.abs(acctEvList[k].t - t);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  best = acctEvList[k];
+                }
+              }
+              if (best) return { op: best.op, mod: shortModelBadge(best.mod) };
+              return null;
             },
             toY
           });
@@ -5180,10 +5340,21 @@ export function handleDashboardHtml(url?: URL): Response {
             const viaAcct = ser.acctAt(hoverT);
             if (viaAcct) deltaTag = '<span class="tt-delta">via ' + escapeHtml(viaAcct) + '</span>';
           } else if (chartMode === 'headroom' && ser.unit === '%' && !isFuture) {
-            const vPrev = ser.evalAt(Math.max(ser.minBoundT, hoverT - 1800000));
-            const diffHr = (val - vPrev) * 2;
-            if (Math.abs(diffHr) >= 0.4 && diffHr < 15) {
-              deltaTag = '<span class="tt-delta">' + (diffHr > 0 ? '+' : '') + diffHr.toFixed(1) + '%/h</span>';
+            const lookbackMs = 15 * 60 * 1000;
+            const prevT = Math.max(ser.minBoundT, hoverT - lookbackMs);
+            const dtHr = (hoverT - prevT) / 3600000;
+            const vPrev = ser.evalAt(prevT);
+            const diffHr = dtHr >= 0.025 ? ((val - vPrev) / dtHr) : 0;
+            const whoInfo = typeof ser.whoAt === 'function' ? ser.whoAt(hoverT) : null;
+            const tagParts = [];
+            if (whoInfo && whoInfo.op && (diffHr <= -0.8 || whoInfo.op === 'Pre-sync')) {
+              tagParts.push(escapeHtml(whoInfo.op + (whoInfo.mod ? (' · ' + whoInfo.mod) : '')));
+            }
+            if (diffHr <= -0.8) {
+              tagParts.push(Math.max(-240, diffHr).toFixed(0) + '%/h');
+            }
+            if (tagParts.length > 0) {
+              deltaTag = '<span class="tt-delta">' + tagParts.join(' · ') + '</span>';
             }
           }
           rowsHtml += '<div class="tt-row">' +
