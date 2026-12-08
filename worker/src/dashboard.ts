@@ -699,6 +699,243 @@ export function handleDashboardHtml(url?: URL): Response {
       color: #fef3c7;
     }
 
+    /* Per-Card Weekly Cook Trail & Weekly-Bottleneck Badges */
+    .cook-trail {
+      margin-top: -8px;
+      margin-bottom: 12px;
+      padding: 6px 9px 7px;
+      border-radius: 6px;
+      background: rgba(12, 12, 16, 0.68);
+      border: 1px solid var(--border-subtle);
+    }
+    .cook-trail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--fg-subtle);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .cook-tag-link {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--fg-muted);
+      cursor: pointer;
+      text-decoration: underline dotted rgba(161, 161, 170, 0.5);
+      text-underline-offset: 2px;
+      transition: color 0.12s;
+    }
+    .cook-tag-link:hover { color: var(--fg); }
+    .cook-trail-track {
+      width: 100%;
+      height: 3.5px;
+      border-radius: 2px;
+      background: #18181e;
+      overflow: hidden;
+      display: flex;
+      gap: 1px;
+      margin: 5px 0 6px;
+    }
+    .cook-trail-seg {
+      height: 100%;
+      transition: width 0.35s var(--ease-out);
+    }
+    .cook-trail-seg.untracked,
+    .op-stack-seg.untracked {
+      background: repeating-linear-gradient(
+        -45deg,
+        #52525b,
+        #52525b 3px,
+        #27272a 3px,
+        #27272a 6px
+      );
+    }
+    .cook-trail-pills {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .cook-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-secondary);
+      background: rgba(24, 24, 29, 0.85);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      padding: 1px 5.5px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      line-height: 1.35;
+    }
+    .cook-pill b {
+      color: var(--fg);
+      font-weight: 500;
+    }
+    .cook-pill.untracked-btn {
+      cursor: pointer;
+      color: var(--fg-muted);
+      border-style: dashed;
+      border-color: #3f3f46;
+      transition: border-color 0.12s, color 0.12s, background 0.12s;
+    }
+    .cook-pill.untracked-btn:hover {
+      color: var(--fg);
+      border-color: var(--fg-muted);
+      background: var(--surface-3);
+    }
+    .cook-dot {
+      width: 5.5px;
+      height: 5.5px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .cook-hatch-swatch {
+      width: 6px;
+      height: 6px;
+      border-radius: 1.5px;
+      flex-shrink: 0;
+      background: repeating-linear-gradient(
+        -45deg,
+        #71717a,
+        #71717a 2px,
+        #27272a 2px,
+        #27272a 4px
+      );
+    }
+    .cook-tag-mark {
+      font-size: 8.5px;
+      text-transform: uppercase;
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.12);
+      padding: 0 3.5px;
+      border-radius: 2.5px;
+    }
+    .wkcap-badge {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.11);
+      border: 1px solid rgba(245, 158, 11, 0.32);
+      padding: 1px 5px;
+      border-radius: 3px;
+      white-space: nowrap;
+    }
+    .wkcap-badge.crit {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.36);
+    }
+    .checked-verb {
+      color: var(--fg-subtle);
+    }
+
+    /* Recent Cook & Handoff Log */
+    .cook-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 340px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .cook-row {
+      display: grid;
+      grid-template-columns: 155px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 11px;
+      border-radius: 6px;
+      background: rgba(9, 9, 11, 0.58);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+    }
+    @media (max-width: 720px) {
+      .cook-row {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+    }
+    .cook-time {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--fg-subtle);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .cook-main {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+      color: var(--fg-muted);
+    }
+    .cook-main b {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .cook-acct-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--fg-secondary);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .cook-deltas {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      color: var(--fg-muted);
+    }
+    .cook-delta-5h {
+      color: var(--fg);
+      font-weight: 600;
+    }
+    .presync-chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .presync-op-chip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--fg-secondary);
+      border-radius: 5px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.12s, background 0.12s, color 0.12s;
+    }
+    .presync-op-chip:hover,
+    .presync-op-chip.selected {
+      background: var(--surface-3);
+      border-color: var(--fg-muted);
+      color: var(--fg);
+    }
+
     /* Quota Progress Sections with Liquid Shimmer */
     .q-section { margin-bottom: 12px; }
     .q-section:last-of-type { margin-bottom: 10px; }
@@ -1639,6 +1876,35 @@ export function handleDashboardHtml(url?: URL): Response {
     </div>
   </div>
 
+  <!-- Tag Pre-Sync Cook Modal -->
+  <div class="modal-backdrop" id="preSyncModal" onclick="if(event.target===this)closeModals()">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-head">
+        <h3>Tag Pre-Sync Cook</h3>
+        <button class="btn btn-sm btn-ghost" onclick="closeModals()">Close</button>
+      </div>
+      <p id="preSyncModalDesc" style="font-size:12.5px; color:var(--fg-muted); margin-bottom:14px; line-height:1.45;"></p>
+
+      <div class="field">
+        <label>Known Squad Operators</label>
+        <div class="presync-chip-list" id="preSyncOperatorChips"></div>
+      </div>
+
+      <div class="field">
+        <label>Operator Name</label>
+        <input id="preSyncCookInput" placeholder="e.g. Thurein or Mt Hyz" maxlength="40" autocomplete="off" />
+      </div>
+
+      <div style="display:flex; gap:8px; justify-content:space-between; align-items:center; margin-top:18px;">
+        <button class="btn btn-ghost" onclick="submitPreSyncCook(true)">Reset to Untracked</button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn" onclick="closeModals()">Cancel</button>
+          <button class="btn btn-primary" onclick="submitPreSyncCook(false)">Save Tag</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -1654,6 +1920,7 @@ export function handleDashboardHtml(url?: URL): Response {
     let openMenuMemberId = '';
     let renamingMemberId = '';
     let pendingDeleteMemberId = '';
+    let taggingPreSyncMemberId = '';
     let playEntranceNext = true;
 
     let pointerX = -9999;
@@ -2000,6 +2267,98 @@ export function handleDashboardHtml(url?: URL): Response {
     function closeModals() {
       document.getElementById('inviteModal').classList.remove('open');
       document.getElementById('settingsModal').classList.remove('open');
+      const psModal = document.getElementById('preSyncModal');
+      if (psModal) psModal.classList.remove('open');
+    }
+
+    function getOperatorColor(opName) {
+      const ops = (roomData && roomData.operatorTelemetry && roomData.operatorTelemetry.operators) || [];
+      const idx = ops.indexOf(opName);
+      if (idx >= 0) return CHART_PALETTE[idx % CHART_PALETTE.length];
+      let hash = 0;
+      const s = String(opName || '');
+      for (let i = 0; i < s.length; i++) hash = ((hash << 5) - hash + s.charCodeAt(i)) | 0;
+      return CHART_PALETTE[Math.abs(hash) % CHART_PALETTE.length];
+    }
+
+    function openPreSyncModal(ev, memberId) {
+      if (ev) ev.stopPropagation();
+      openMenuMemberId = '';
+      if (!roomData || !Array.isArray(roomData.members)) return;
+      const m = roomData.members.find(x => x.id === memberId);
+      if (!m) return;
+      taggingPreSyncMemberId = memberId;
+
+      const cl = m.cookLedger || {};
+      const prePct = typeof cl.rawPreSyncGwPct === 'number' ? cl.rawPreSyncGwPct : 0;
+      const curTag = m.preSyncCook || cl.preSyncCook || '';
+      const descEl = document.getElementById('preSyncModalDesc');
+      if (descEl) {
+        descEl.innerHTML = prePct > 0
+          ? ('<b>' + escapeHtml(m.displayName) + '</b> had <b class="mono">' + prePct.toFixed(1) + '%</b> of its Gemini Weekly quota already burned before <code>agy-radar</code> synced this cycle. Select who cooked it previously (or reset to <code>Pre-sync / Untracked</code>).')
+          : ('Set or clear an optional pre-sync cook attribution tag for <b>' + escapeHtml(m.displayName) + '</b>.');
+      }
+
+      const inp = document.getElementById('preSyncCookInput');
+      if (inp) {
+        inp.value = curTag;
+        inp.onkeydown = (ke) => {
+          if (ke.key === 'Enter') submitPreSyncCook(false);
+          if (ke.key === 'Escape') closeModals();
+        };
+      }
+
+      const knownSet = new Set();
+      const otOps = (roomData.operatorTelemetry && roomData.operatorTelemetry.operators) || [];
+      otOps.forEach(n => { if (n) knownSet.add(n); });
+      (roomData.members || []).forEach(rm => {
+        (rm.activeUsers || []).forEach(n => { if (n) knownSet.add(n); });
+        if (rm.lastUser && rm.lastUser.name) knownSet.add(rm.lastUser.name);
+      });
+      const knownList = Array.from(knownSet);
+      const chipsWrap = document.getElementById('preSyncOperatorChips');
+      if (chipsWrap) {
+        chipsWrap.innerHTML = knownList.length > 0
+          ? knownList.map(opName => {
+              const col = getOperatorColor(opName);
+              const sel = curTag && curTag.toLowerCase() === opName.toLowerCase() ? ' selected' : '';
+              return '<button type="button" class="presync-op-chip' + sel + '" data-op-name="' + escapeHtml(opName) + '" onclick="selectPreSyncChip(this.getAttribute(\\'data-op-name\\'))">' +
+                '<span class="cook-dot" style="background:' + col + ';"></span>' +
+                '<span>' + escapeHtml(opName) + '</span>' +
+              '</button>';
+            }).join('')
+          : '<span style="font-size:11.5px;color:var(--fg-subtle);">Type any teammate name below</span>';
+      }
+
+      document.getElementById('preSyncModal').classList.add('open');
+      setTimeout(() => { if (inp) inp.focus(); }, 30);
+    }
+
+    function selectPreSyncChip(name) {
+      const inp = document.getElementById('preSyncCookInput');
+      if (inp) inp.value = name;
+      document.querySelectorAll('#preSyncOperatorChips .presync-op-chip').forEach(btn => {
+        btn.classList.toggle('selected', btn.textContent.trim() === name);
+      });
+    }
+
+    async function submitPreSyncCook(clearFlag) {
+      if (!taggingPreSyncMemberId) return;
+      const inp = document.getElementById('preSyncCookInput');
+      const cookName = clearFlag ? '' : (inp ? inp.value.trim() : '');
+      const targetId = taggingPreSyncMemberId;
+      closeModals();
+      await fetch('/api/rooms/pre-sync-cook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: activeRoomCode,
+          memberId: targetId,
+          cookName
+        })
+      });
+      showToast(cookName ? ('Tagged pre-sync cook: ' + cookName) : 'Reset to Pre-sync / Untracked');
+      refreshRoom();
     }
 
     function updateNotifyBtn() {
@@ -2243,12 +2602,38 @@ export function handleDashboardHtml(url?: URL): Response {
       });
     }
 
+    const WEEKLY_TO_5H_RATIO = 3.2;
+
     function getEffective5h(m, elapsedSec) {
       if (!m.hasSynced) return -1;
-      const s = m.summary || {};
+      const sel = (m.accounts && m.accounts[0]) || null;
+      const s = (sel && sel.summary) || m.summary || {};
       const rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
       if (s.gemini5hResetSec > 0 && rem === 0) return 1;
       return s.gemini5h ?? 1;
+    }
+
+    function getEffectiveGw(m, elapsedSec) {
+      if (!m.hasSynced) return null;
+      const sel = (m.accounts && m.accounts[0]) || null;
+      const s = (sel && sel.summary) || m.summary || {};
+      if (s.geminiWeekly === null || s.geminiWeekly === undefined) return null;
+      const rem = Math.max(0, (s.geminiWeeklyResetSec || 0) - elapsedSec);
+      if (s.geminiWeeklyResetSec > 0 && rem === 0) return 1;
+      return s.geminiWeekly;
+    }
+
+    function getUsable5hInfo(m, elapsedSec) {
+      if (!m.hasSynced) return { raw5h: -1, usable5h: -1, effGw: null, isWeeklyCapped: false };
+      const raw5h = getEffective5h(m, elapsedSec);
+      const effGw = getEffectiveGw(m, elapsedSec);
+      if (effGw === null) {
+        return { raw5h, usable5h: raw5h, effGw: null, isWeeklyCapped: false };
+      }
+      const lowThresh = (roomData && roomData.room && roomData.room.lowThreshold) || 0.15;
+      const usable5h = Math.min(raw5h, Math.min(1, effGw * WEEKLY_TO_5H_RATIO));
+      const isWeeklyCapped = effGw <= lowThresh || (raw5h - usable5h >= 0.15 && effGw < 0.25);
+      return { raw5h, usable5h, effGw, isWeeklyCapped };
     }
 
     function sortMembersList(list, elapsedSec) {
@@ -2260,9 +2645,13 @@ export function handleDashboardHtml(url?: URL): Response {
           if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
           return (b.lastUsedAt || b.lastSyncedAt || 0) - (a.lastUsedAt || a.lastSyncedAt || 0);
         }
-        const a5 = getEffective5h(a, elapsedSec);
-        const b5 = getEffective5h(b, elapsedSec);
-        if (Math.abs(b5 - a5) > 0.005) return b5 - a5;
+        const aU = getUsable5hInfo(a, elapsedSec);
+        const bU = getUsable5hInfo(b, elapsedSec);
+        if (Math.abs(bU.usable5h - aU.usable5h) > 0.005) return bU.usable5h - aU.usable5h;
+        const aGw = aU.effGw ?? 1;
+        const bGw = bU.effGw ?? 1;
+        if (Math.abs(bGw - aGw) > 0.01) return bGw - aGw;
+        if (Math.abs(bU.raw5h - aU.raw5h) > 0.005) return bU.raw5h - aU.raw5h;
         if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
         return (b.lastUsedAt || 0) - (a.lastUsedAt || 0);
       });
@@ -2277,6 +2666,7 @@ export function handleDashboardHtml(url?: URL): Response {
       let bestMember = null;
       let nextResetSec = null;
       let nextResetWho = '';
+      let liveWkCappedCount = 0;
       const activePeopleMap = new Map();
 
       for (const m of syncedVisible) {
@@ -2286,9 +2676,20 @@ export function handleDashboardHtml(url?: URL): Response {
         }
         const s = m.summary || {};
         const g5RemSec = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
-        const effG5 = (s.gemini5hResetSec > 0 && g5RemSec === 0) ? 1 : (s.gemini5h ?? 1);
-        if (!bestMember || effG5 > bestMember.val) {
-          bestMember = { name: m.displayName, val: effG5 };
+        const uInfo = getUsable5hInfo(m, elapsedSec);
+        if (uInfo.isWeeklyCapped) liveWkCappedCount++;
+        if (
+          !bestMember ||
+          uInfo.usable5h > bestMember.val + 0.005 ||
+          (Math.abs(uInfo.usable5h - bestMember.val) <= 0.005 && (uInfo.effGw ?? 1) > (bestMember.gw ?? 1))
+        ) {
+          bestMember = {
+            name: m.displayName,
+            val: uInfo.usable5h,
+            rawVal: uInfo.raw5h,
+            gw: uInfo.effGw ?? 1,
+            capped: uInfo.isWeeklyCapped
+          };
         }
         if (g5RemSec > 0 && (nextResetSec === null || g5RemSec < nextResetSec)) {
           nextResetSec = g5RemSec;
@@ -2328,9 +2729,16 @@ export function handleDashboardHtml(url?: URL): Response {
 
       const ps = roomData.poolSummary || {};
       const poolCount = ps.distinctPoolCount || syncedVisible.length;
-      const poolLabel = ps.sharedPoolCount > 0
-        ? (poolCount + ' pools (' + ps.sharedPoolCount + ' shared)')
-        : (poolCount + (poolCount === 1 ? ' pool' : ' pools'));
+      const wkCapCount = ps.weeklyCappedPoolCount !== undefined ? ps.weeklyCappedPoolCount : liveWkCappedCount;
+      const capParts = [];
+      if (ps.sharedPoolCount > 0) capParts.push(ps.sharedPoolCount + ' shared');
+      if (wkCapCount > 0) capParts.push(wkCapCount + ' wk-capped');
+      const poolLabel = poolCount + (poolCount === 1 ? ' pool' : ' pools') + (capParts.length ? (' (' + capParts.join(', ') + ')') : '');
+      const usableCapPct = ps.deduplicatedUsableGemini5hTotalPct ?? ps.deduplicatedGemini5hTotalPct ?? 0;
+      const rawCapPct = ps.deduplicatedGemini5hTotalPct ?? usableCapPct;
+      const capTip = rawCapPct > usableCapPct
+        ? (usableCapPct + '% usable Gemini 5h capacity (' + rawCapPct + '% raw 5h before Weekly bottleneck)')
+        : (usableCapPct + '% deduplicated Gemini 5h capacity across ' + poolCount + ' independent pools');
       const activeNames = Array.from(activePeopleMap.keys());
       const opsHoverMap = activeNames
         .map((u) => u + ' \u2192 ' + (activePeopleMap.get(u) || []).join(', '))
@@ -2339,9 +2747,11 @@ export function handleDashboardHtml(url?: URL): Response {
       const rbBestVal = document.getElementById('rbBestVal');
       if (rbBestVal) {
         rbBestVal.textContent = bestMember ? Math.round(bestMember.val * 100) + '%' : '—';
-        document.getElementById('rbBestSub').textContent = bestMember ? bestMember.name : 'Awaiting sync';
-        document.getElementById('rbCapVal').textContent = ps.distinctPoolCount ? (ps.deduplicatedGemini5hTotalPct ?? 0) + '%' : '—';
-        document.getElementById('rbCapSub').textContent = poolLabel;
+        document.getElementById('rbBestSub').textContent = bestMember ? (bestMember.name + (bestMember.capped ? ' (wk-cap)' : '')) : 'Awaiting sync';
+        document.getElementById('rbCapVal').textContent = ps.distinctPoolCount ? usableCapPct + '%' : '—';
+        const rbCapSubEl = document.getElementById('rbCapSub');
+        rbCapSubEl.textContent = poolLabel;
+        rbCapSubEl.title = capTip;
         document.getElementById('rbResetVal').textContent = nextResetSec ? formatShortDur(nextResetSec) : 'Ready';
         document.getElementById('rbResetSub').textContent = nextResetWho || 'All windows full';
         document.getElementById('rbOpsVal').textContent = String(activeNames.length);
@@ -2356,17 +2766,17 @@ export function handleDashboardHtml(url?: URL): Response {
       } else {
         document.getElementById('telemetryRibbon').innerHTML =
           '<div class="metric-cell">' +
-            '<div class="metric-kicker">Best 5h Headroom</div>' +
+            '<div class="metric-kicker">Best Usable 5h</div>' +
             '<div class="metric-main">' +
               '<span class="metric-val" id="rbBestVal">' + (bestMember ? Math.round(bestMember.val * 100) + '%' : '—') + '</span>' +
-              '<span class="metric-sub" id="rbBestSub">' + (bestMember ? escapeHtml(bestMember.name) : 'Awaiting sync') + '</span>' +
+              '<span class="metric-sub" id="rbBestSub">' + (bestMember ? escapeHtml(bestMember.name + (bestMember.capped ? ' (wk-cap)' : '')) : 'Awaiting sync') + '</span>' +
             '</div>' +
           '</div>' +
-          '<div class="metric-cell">' +
-            '<div class="metric-kicker">Combined Capacity</div>' +
+          '<div class="metric-cell" title="' + escapeHtml(capTip) + '">' +
+            '<div class="metric-kicker">Usable Capacity</div>' +
             '<div class="metric-main">' +
-              '<span class="metric-val" id="rbCapVal">' + (ps.distinctPoolCount ? (ps.deduplicatedGemini5hTotalPct ?? 0) + '%' : '—') + '</span>' +
-              '<span class="metric-sub" id="rbCapSub">' + escapeHtml(poolLabel) + '</span>' +
+              '<span class="metric-val" id="rbCapVal">' + (ps.distinctPoolCount ? usableCapPct + '%' : '—') + '</span>' +
+              '<span class="metric-sub" id="rbCapSub" title="' + escapeHtml(capTip) + '">' + escapeHtml(poolLabel) + '</span>' +
             '</div>' +
           '</div>' +
           '<div class="metric-cell">' +
@@ -2465,19 +2875,91 @@ export function handleDashboardHtml(url?: URL): Response {
         const isOpen = openMenuMemberId === m.id;
         const isConfirmingDel = pendingDeleteMemberId === m.id;
         const safeName = escapeHtml(m.displayName.replace(/'/g, ''));
+        const curPreTag = m.preSyncCook || (m.cookLedger && m.cookLedger.preSyncCook) || '';
         return '<div class="menu-wrap">' +
           '<button class="menu-btn' + (isOpen ? ' open' : '') + '" onclick="toggleCardMenu(event, \\'' + escapeHtml(m.id) + '\\')" title="Account options">' +
             '<svg class="svg-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.5"></circle><circle cx="19" cy="12" r="1.5"></circle><circle cx="5" cy="12" r="1.5"></circle></svg>' +
           '</button>' +
           (isOpen
-            ? '<div class="menu-pop" onclick="event.stopPropagation()">' +
+            ? '<div class="menu-pop" style="width:196px;" onclick="event.stopPropagation()">' +
                 '<button class="menu-item" onclick="startInlineRename(event, \\'' + escapeHtml(m.id) + '\\')"><span>Rename card</span></button>' +
                 '<button class="menu-item" onclick="cyclePlanBadge(event, \\'' + escapeHtml(m.id) + '\\', \\'' + escapeHtml(m.planOverride || '') + '\\')"><span>Cycle plan</span><span class="mono" style="font-size:10.5px;color:var(--fg-subtle);">' + escapeHtml(m.planOverride || 'Auto') + '</span></button>' +
+                '<button class="menu-item" onclick="openPreSyncModal(event, \\'' + escapeHtml(m.id) + '\\')"><span>Tag pre-sync cook</span><span class="mono" style="font-size:10px;color:var(--fg-subtle);max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(curPreTag || 'Auto') + '</span></button>' +
                 '<button class="menu-item" onclick="toggleVisibility(event, \\'' + escapeHtml(m.id) + '\\', \\'\\', ' + (inHiddenTray ? 'false' : 'true') + ')"><span>' + (inHiddenTray ? 'Unhide card' : 'Hide from room') + '</span></button>' +
                 '<div class="menu-sep"></div>' +
                 '<button class="menu-item danger" onclick="handleDeleteMember(event, \\'' + escapeHtml(m.id) + '\\', \\'' + safeName + '\\')"><span>' + (isConfirmingDel ? 'Click to confirm delete' : 'Remove card') + '</span></button>' +
               '</div>'
             : '') +
+        '</div>';
+      }
+
+      function buildCardCookTrailHtml(m) {
+        if (!m.hasSynced || !m.cookLedger) return '';
+        const cl = m.cookLedger;
+        const cooks = Array.isArray(cl.cooks) ? cl.cooks : [];
+        const untracked = typeof cl.untrackedGwPct === 'number' ? cl.untrackedGwPct : 0;
+        const usedTotal = typeof cl.cycleUsedGwPct === 'number' ? cl.cycleUsedGwPct : 0;
+        if (usedTotal < 1 && cooks.length === 0 && untracked < 1) return '';
+
+        const barSegs = [];
+        for (let i = 0; i < cooks.length; i++) {
+          const c = cooks[i];
+          if (c.gwPct <= 0) continue;
+          const col = getOperatorColor(c.name);
+          const wPct = Math.min(100, Math.max(1.5, c.gwPct));
+          const tip = c.name + ': ' + c.gwPct.toFixed(1) + '% Gemini Weekly cooked' +
+            (c.g5Pct > 0 ? (' (' + c.g5Pct.toFixed(1) + '% cumulative 5h)') : '') +
+            (c.taggedGwPct > 0 ? ' · includes tagged pre-sync burn' : '');
+          barSegs.push(
+            '<div class="cook-trail-seg" style="width:' + wPct.toFixed(1) + '%;background:' + col + ';" title="' + escapeHtml(tip) + '"></div>'
+          );
+        }
+        if (untracked >= 0.5) {
+          const wPct = Math.min(100, Math.max(1.5, untracked));
+          barSegs.push(
+            '<div class="cook-trail-seg untracked" style="width:' + wPct.toFixed(1) + '%;" title="' + escapeHtml(untracked.toFixed(1) + '% Gemini Weekly burned before agy-radar synced this cycle (click Pre-sync pill to tag)') + '"></div>'
+          );
+        }
+
+        const pills = cooks.filter(c => c.gwPct >= 0.4 || c.g5Pct >= 1).slice(0, 3).map(c => {
+          const col = getOperatorColor(c.name);
+          const pctStr = c.gwPct >= 0.5 ? (Math.round(c.gwPct) + '%') : (c.g5Pct.toFixed(0) + '% 5h');
+          const tip = c.name + ' cooked ' + c.gwPct.toFixed(1) + '% Weekly' + (c.g5Pct > 0 ? (' / ' + c.g5Pct.toFixed(1) + '% 5h') : '');
+          if (c.taggedGwPct > 0) {
+            return '<button type="button" class="cook-pill untracked-btn" style="border-style:solid;" onclick="openPreSyncModal(event, \\'' + escapeHtml(m.id) + '\\')" title="' + escapeHtml(tip + ' (click to edit pre-sync tag)') + '">' +
+              '<span class="cook-dot" style="background:' + col + ';"></span>' +
+              '<b>' + escapeHtml(c.name) + '</b> ' + pctStr +
+              '<span class="cook-tag-mark">tag</span>' +
+            '</button>';
+          }
+          return '<span class="cook-pill" title="' + escapeHtml(tip) + '">' +
+            '<span class="cook-dot" style="background:' + col + ';"></span>' +
+            '<b>' + escapeHtml(c.name) + '</b> ' + pctStr +
+          '</span>';
+        });
+
+        if (untracked >= 1) {
+          pills.push(
+            '<button type="button" class="cook-pill untracked-btn" onclick="openPreSyncModal(event, \\'' + escapeHtml(m.id) + '\\')" title="Burned before agy-radar synced this cycle (or off-radar). Click to tag who cooked it.">' +
+              '<span class="cook-hatch-swatch"></span>' +
+              '<span>Pre-sync ' + Math.round(untracked) + '%</span>' +
+            '</button>'
+          );
+        }
+
+        if (pills.length === 0) return '';
+
+        const rightAction = (cl.rawPreSyncGwPct >= 1 && !cl.preSyncCook)
+          ? '<button type="button" class="cook-tag-link" onclick="openPreSyncModal(event, \\'' + escapeHtml(m.id) + '\\')">Tag cook</button>'
+          : ('<span>' + Math.round(usedTotal) + '% wk used</span>');
+
+        return '<div class="cook-trail">' +
+          '<div class="cook-trail-head">' +
+            '<span>Previous Cooks (7d Cycle)</span>' +
+            rightAction +
+          '</div>' +
+          (barSegs.length > 0 ? ('<div class="cook-trail-track">' + barSegs.join('') + '</div>') : '') +
+          '<div class="cook-trail-pills">' + pills.join('') + '</div>' +
         '</div>';
       }
 
@@ -2506,6 +2988,9 @@ export function handleDashboardHtml(url?: URL): Response {
 
         const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
         const lastUser = m.lastUser || null;
+        const checkOnly = Boolean(m.lastTouchWasCheckOnly);
+        const uInfo = getUsable5hInfo(m, elapsedSec);
+        const usable5hPct = uInfo.usable5h >= 0 ? Math.round(uInfo.usable5h * 100) : 100;
         const agoHtml = '<span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span>';
 
         let metaHtml = '';
@@ -2523,18 +3008,24 @@ export function handleDashboardHtml(url?: URL): Response {
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         } else if (!isAcctNoSync) {
-          const idleWho = lastUser && lastUser.name ? ('Idle: <span class="operator-name">' + escapeHtml(lastUser.name) + '</span> · ') : 'Idle · ';
+          const verb = checkOnly ? '<span class="checked-verb" title="Synced with 0% quota burned during visit">Checked:</span> ' : 'Idle: ';
+          const idleWho = lastUser && lastUser.name ? (verb + '<span class="operator-name">' + escapeHtml(lastUser.name) + '</span> · ') : 'Idle · ';
           metaHtml = '<div class="meta-strip">' +
             '<div class="meta-left"><span>' + idleWho + agoHtml + '</span></div>' +
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         } else {
-          const lastWho = lastUser && lastUser.name ? ('Last: <span class="operator-name">' + escapeHtml(lastUser.name) + '</span> · ') : 'Used ';
+          const verb = checkOnly
+            ? '<span class="checked-verb" title="Checked / logged in with 0% quota burned during visit">Checked:</span> '
+            : (m.lastCook ? 'Last cooked: ' : 'Last: ');
+          const lastWho = lastUser && lastUser.name ? (verb + '<span class="operator-name">' + escapeHtml(lastUser.name) + '</span> · ') : 'Used ';
           metaHtml = '<div class="meta-strip">' +
             '<div class="meta-left"><span>' + lastWho + agoHtml + '</span><span class="nosync-badge">No sync</span></div>' +
             (displayModel ? '<span class="model-tag">' + escapeHtml(displayModel) + '</span>' : '') +
           '</div>';
         }
+
+        const cookTrailHtml = buildCardCookTrailHtml(m);
 
         let mismatchNoteHtml = '';
         const isMismatch = Boolean(m.isCliMismatch || (selectedAcct && selectedAcct.syncState === 'mismatch'));
@@ -2572,11 +3063,19 @@ export function handleDashboardHtml(url?: URL): Response {
             else if (remSec > 0) resetLabel = formatShortDur(remSec);
             else resetLabel = 'Ready';
 
+            const isGem5hBucket = b.id === 'gemini-5h' || (/gemini/i.test(g.name) && b.window === '5h');
+            const wkCapBadgeHtml = (m.hasSynced && isGem5hBucket && uInfo.isWeeklyCapped)
+              ? ('<span class="wkcap-badge' + (usable5hPct <= 10 ? ' crit' : '') + '" title="Gemini 5h is ' + pct + '%, but Gemini Weekly only has ' + Math.round((uInfo.effGw || 0) * 100) + '% left (~' + usable5hPct + '% usable 5h headroom before Weekly lock)">' +
+                  (usable5hPct <= 0 ? 'WK EXHAUSTED' : ('WK CAP · ~' + usable5hPct + '% USABLE')) +
+                '</span>')
+              : '';
+
             return '<div class="q-item" data-bucket-synced="' + (m.hasSynced ? '1' : '0') + '" data-orig-sec="' + origReset + '" data-orig-frac="' + baseFrac + '" data-auto-reset="' + (b.was_auto_reset ? '1' : '0') + '">' +
               '<div class="q-row-head">' +
                 '<div class="q-label-wrap">' +
                   '<span class="q-name">' + escapeHtml(shortBucketLabel(b.name, b.window)) + '</span>' +
                   '<span class="q-reset" data-role="reset">' + escapeHtml(resetLabel) + '</span>' +
+                  wkCapBadgeHtml +
                 '</div>' +
                 '<span class="q-pct" data-role="pct">' + (m.hasSynced ? (pct + '%') : '—') + '</span>' +
               '</div>' +
@@ -2618,6 +3117,7 @@ export function handleDashboardHtml(url?: URL): Response {
             '</div>' +
           '</div>' +
           metaHtml +
+          cookTrailHtml +
           mismatchNoteHtml +
           sharedNoteHtml +
           sectionsHtml +
@@ -2668,6 +3168,9 @@ export function handleDashboardHtml(url?: URL): Response {
           }
 
           let opText = '';
+          const tblCheckOnly = Boolean(m.lastTouchWasCheckOnly);
+          const tblUInfo = getUsable5hInfo(m, elapsedSec);
+          const tblUsablePct = tblUInfo.usable5h >= 0 ? Math.round(tblUInfo.usable5h * 100) : 100;
           if (!m.hasSynced) {
             opText = '<span style="color:var(--fg-subtle);">Awaiting sync</span>';
           } else if (m.userCollision && activeUsers.length >= 2) {
@@ -2675,18 +3178,24 @@ export function handleDashboardHtml(url?: URL): Response {
           } else if (isAcctActive) {
             opText = '<span style="color:var(--fg);">' + escapeHtml(activeUsers[0] || 'Active') + '</span> <span style="color:var(--fg-subtle);">· <span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span></span>';
           } else if (!isAcctNoSync) {
-            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? ('Idle: ' + lastUser.name) : 'Idle') + '</span> <span style="color:var(--fg-subtle);">· <span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span></span>';
+            const vLbl = tblCheckOnly ? 'Checked: ' : 'Idle: ';
+            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? (vLbl + lastUser.name) : 'Idle') + '</span> <span style="color:var(--fg-subtle);">· <span data-live-ago="' + (displayUsedAt || 0) + '">' + escapeHtml(formatAgoShort(displayUsedAt)) + '</span></span>';
           } else {
-            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? ('Last: ' + lastUser.name) : 'Used') + '</span> <span class="nosync-badge" style="margin-left:4px;">No sync</span>';
+            const vLbl = tblCheckOnly ? 'Checked: ' : (m.lastCook ? 'Cooked: ' : 'Last: ');
+            opText = '<span style="color:var(--fg-muted);">' + escapeHtml(lastUser && lastUser.name ? (vLbl + lastUser.name) : 'Used') + '</span> <span class="nosync-badge" style="margin-left:4px;">No sync</span>';
           }
 
           const dotClass = isAcctActive ? (isAcctLiveNow ? ' online live' : ' online') : '';
+          const tblCapTag = tblUInfo.isWeeklyCapped
+            ? ('<span class="wkcap-badge' + (tblUsablePct <= 10 ? ' crit' : '') + '" title="Usable 5h headroom capped to ~' + tblUsablePct + '% by low Gemini Weekly">~' + tblUsablePct + '% cap</span>')
+            : '';
           return '<tr>' +
             '<td>' +
-              '<div style="display:flex;align-items:center;gap:8px;">' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
                 '<span class="status-dot' + dotClass + '"></span>' +
                 '<span style="font-weight:600;color:var(--fg);">' + escapeHtml(m.displayName) + '</span>' +
                 (showEmailTag ? '<span class="mono-tag">' + escapeHtml(displayEmailLabel) + '</span>' : '') +
+                tblCapTag +
               '</div>' +
             '</td>' +
             '<td>' + opText + '</td>' +
@@ -2880,26 +3389,35 @@ export function handleDashboardHtml(url?: URL): Response {
       const lowThreshPct = Math.round(((roomData.room && roomData.room.lowThreshold) || 0.15) * 100);
       const candidates = synced.map((m, idx) => {
         const live = getMemberLiveMetric(m, 'g5', elapsedSec);
-        const g5Pct = live.val !== null ? live.val : 0;
+        const rawG5Pct = live.val !== null ? live.val : 0;
         const resetSec = live.resetSec || 0;
+        const uInfo = getUsable5hInfo(m, elapsedSec);
+        const g5Pct = uInfo.usable5h >= 0 ? Math.round(uInfo.usable5h * 1000) / 10 : rawG5Pct;
+        const gwPct = uInfo.effGw !== null ? Math.round(uInfo.effGw * 1000) / 10 : 100;
+        const isWeeklyCapped = Boolean(uInfo.isWeeklyCapped);
         const activeUsers = Array.isArray(m.activeUsers) ? m.activeUsers : [];
         const occupiedByOther = Boolean(m.isOnline && activeUsers.length > 0 && !m.isSelf);
         const tier = m.planOverride || (m.pool && m.pool.planTier !== 'Unknown' ? m.pool.planTier : '');
-        const isExpiringBonus = !occupiedByOther && g5Pct >= Math.max(18, lowThreshPct + 3) && resetSec > 0 && resetSec <= 4500;
-        const isImminentReset = g5Pct < 25 && resetSec > 0 && resetSec <= 2400;
+        const isExpiringBonus = !isWeeklyCapped && !occupiedByOther && g5Pct >= Math.max(18, lowThreshPct + 3) && resetSec > 0 && resetSec <= 4500;
+        const isImminentReset = !isWeeklyCapped && rawG5Pct < 25 && resetSec > 0 && resetSec <= 2400;
 
-        // Dispatch score: prioritize free expiring headroom (<75m to reset), then collision-free high headroom
+        // Dispatch score: prioritize usable (Weekly-capped) headroom, free expiring 5h windows (<75m), and zero collision
         let score = g5Pct;
+        if (isWeeklyCapped) score -= 45;
         if (isExpiringBonus) score += 55;
         if (occupiedByOther) score -= 32;
         if (m.userCollision) score -= 50;
         if (tier === 'Ultra') score += 4;
+        score += Math.min(8, gwPct * 0.08); // subtle tie-breaker favoring healthier Weekly runway
 
         return {
           m,
           name: m.displayName,
           tier,
           g5Pct,
+          rawG5Pct,
+          gwPct,
+          isWeeklyCapped,
           resetSec,
           activeUsers,
           occupiedByOther,
@@ -2913,29 +3431,37 @@ export function handleDashboardHtml(url?: URL): Response {
       candidates.sort((a, b) => b.score - a.score);
       const best = candidates[0];
       const imminent = candidates.filter(c => c.m.id !== best.m.id && c.isImminentReset).sort((a, b) => a.resetSec - b.resetSec)[0] || null;
+      const cappedList = candidates.filter(c => c.isWeeklyCapped);
 
       let reasonBadge = 'OPTIMAL POOL';
       let badgeCls = '';
       let subAdvice = '';
-      if (best.isExpiringBonus) {
+      if (best.isWeeklyCapped) {
+        reasonBadge = 'WEEKLY CAPPED';
+        badgeCls = 'amber';
+        subAdvice = 'All pools are Weekly-constrained (' + Math.round(best.gwPct) + '% Weekly left -> ~' + Math.round(best.g5Pct) + '% usable 5h).';
+      } else if (best.isExpiringBonus) {
         reasonBadge = 'EXPIRING BONUS';
         badgeCls = 'amber';
         subAdvice = Math.round(best.g5Pct) + '% free headroom resets to 100% in ' + formatShortDur(best.resetSec) + ' — burn before reset.';
       } else if (!best.occupiedByOther) {
         reasonBadge = 'COLLISION-FREE';
         badgeCls = '';
-        subAdvice = (best.resetSec > 0 ? ('Resets in ' + formatShortDur(best.resetSec)) : 'Full 5h window ready') +
-          (imminent ? (' · ' + imminent.name + ' resets to 100% in ' + formatShortDur(imminent.resetSec)) : ' · Zero operator contention.');
+        const capSkipNote = cappedList.length > 0
+          ? (' · Skipped wk-capped ' + cappedList.map(c => c.name + ' (' + Math.round(c.gwPct) + '% wk)').join(', '))
+          : ' · Zero operator contention.';
+        subAdvice = (best.resetSec > 0 ? ('Resets in ' + formatShortDur(best.resetSec)) : ('Full 5h ready (' + Math.round(best.gwPct) + '% wk)')) +
+          (imminent ? (' · ' + imminent.name + ' resets in ' + formatShortDur(imminent.resetSec)) : capSkipNote);
       } else {
         reasonBadge = 'SHARED ACTIVE';
         badgeCls = 'sky';
         subAdvice = 'In use by ' + best.activeUsers.join(', ') +
-          (imminent ? (' · ' + imminent.name + ' resets to 100% in ' + formatShortDur(imminent.resetSec)) : ' · Highest remaining 5h pool.');
+          (imminent ? (' · ' + imminent.name + ' resets to 100% in ' + formatShortDur(imminent.resetSec)) : ' · Highest usable 5h pool.');
       }
 
-      // Squad burn velocity & continuous runway diagnostics
+      // Squad burn velocity & continuous runway diagnostics (using Weekly-capped usable capacity)
       const ps = roomData.poolSummary || {};
-      const combinedCapPct = ps.deduplicatedGemini5hTotalPct ?? Math.round(candidates.reduce((s, c) => s + c.g5Pct, 0));
+      const combinedCapPct = ps.deduplicatedUsableGemini5hTotalPct ?? ps.deduplicatedGemini5hTotalPct ?? Math.round(candidates.reduce((s, c) => s + c.g5Pct, 0));
       const activeHoursSpan = Math.max(0.5, Math.min(windowSpanMs, Date.now() - (Number.isFinite(slice.earliestEventT) ? slice.earliestEventT : (Date.now() - 3600000))) / 3600000);
       const squadVelHr = slice.squadTotalPrimary / activeHoursSpan;
 
@@ -3101,7 +3627,239 @@ export function handleDashboardHtml(url?: URL): Response {
         }).join('') + '</div>';
       }
 
-      // Panel 3: 24-Hour Local Clock Squad Coding Activity Heatmap
+      // Panel 3: Account Cook Ledger (Who Cooked Each Account across Current 7d Weekly Cycle?)
+      const syncedAccts = visibleMembers
+        .filter(m => m.hasSynced)
+        .sort((a, b) => ((b.cookLedger && b.cookLedger.cycleUsedGwPct) || 0) - ((a.cookLedger && a.cookLedger.cycleUsedGwPct) || 0));
+
+      let acctLedgerHtml = '';
+      if (syncedAccts.length === 0) {
+        acctLedgerHtml = '<div class="empty-state" style="padding:18px;">No synced accounts yet.</div>';
+      } else {
+        acctLedgerHtml = '<div class="op-list">' + syncedAccts.map((m) => {
+          const cl = m.cookLedger || { cycleUsedGwPct: 0, untrackedGwPct: 0, rawPreSyncGwPct: 0, cooks: [] };
+          const uInfo = getUsable5hInfo(m, elapsedSec);
+          const usablePct = uInfo.usable5h >= 0 ? Math.round(uInfo.usable5h * 100) : 100;
+          const remGwPct = uInfo.effGw !== null ? Math.round(uInfo.effGw * 100) : 100;
+          const usedGw = cl.cycleUsedGwPct || 0;
+          const cooks = Array.isArray(cl.cooks) ? cl.cooks : [];
+          const untracked = cl.untrackedGwPct || 0;
+          const dotCls = m.isOnline ? (m.isLiveNow ? ' online live' : ' online') : '';
+
+          let statusNote = '';
+          if (m.isOnline && m.activeUsers && m.activeUsers.length > 0) {
+            statusNote = 'In use by <b style="color:var(--fg-secondary);font-weight:500;">' + escapeHtml(m.activeUsers.join(', ')) + '</b>';
+          } else if (m.lastTouchWasCheckOnly && m.lastUser) {
+            statusNote = 'Checked by ' + escapeHtml(m.lastUser.name) + ' (0% burned) · ' + escapeHtml(formatAgoShort(m.lastUser.at));
+          } else if (m.lastCook) {
+            statusNote = 'Last cooked by ' + escapeHtml(m.lastCook.name) + ' · ' + escapeHtml(formatAgoShort(m.lastCook.at));
+          } else {
+            statusNote = 'Idle';
+          }
+
+          const segs = [];
+          cooks.forEach(c => {
+            if (c.gwPct <= 0) return;
+            const col = getOperatorColor(c.name);
+            segs.push(
+              '<div class="op-stack-seg" style="width:' + Math.min(100, Math.max(1.2, c.gwPct)).toFixed(1) + '%;background:' + col + ';" title="' + escapeHtml(c.name + ': ' + c.gwPct.toFixed(1) + '% Weekly' + (c.g5Pct > 0 ? (' / ' + c.g5Pct.toFixed(1) + '% 5h') : '')) + '"></div>'
+            );
+          });
+          if (untracked >= 0.4) {
+            segs.push(
+              '<div class="op-stack-seg untracked" style="width:' + Math.min(100, Math.max(1.2, untracked)).toFixed(1) + '%;" title="' + escapeHtml('Pre-sync / Untracked: ' + untracked.toFixed(1) + '% Weekly burned before sync') + '"></div>'
+            );
+          }
+
+          const chips = cooks.filter(c => c.gwPct >= 0.3 || c.g5Pct >= 0.5).map(c => {
+            const col = getOperatorColor(c.name);
+            const sub5h = c.g5Pct > 0 ? (' <span style="color:var(--fg-subtle);">(' + c.g5Pct.toFixed(1) + '% 5h)</span>') : '';
+            const tagMark = c.taggedGwPct > 0 ? ' <span class="cook-tag-mark">tagged</span>' : '';
+            return '<span class="op-chip"><span style="width:6px;height:6px;border-radius:50%;background:' + col + ';"></span>' +
+              escapeHtml(c.name) + ' <b>' + c.gwPct.toFixed(1) + '% wk</b>' + sub5h + tagMark +
+            '</span>';
+          });
+          if (untracked >= 0.4) {
+            chips.push(
+              '<button type="button" class="op-chip" style="cursor:pointer;border-style:dashed;border-color:#52525b;" onclick="openPreSyncModal(event, \\'' + escapeHtml(m.id) + '\\')" title="Click to tag who cooked this pre-sync Weekly quota">' +
+                '<span class="cook-hatch-swatch"></span>Pre-sync / Untracked <b>' + untracked.toFixed(1) + '% wk</b> <span style="color:#7dd3fc;">· Tag</span>' +
+              '</button>'
+            );
+          }
+          if (chips.length === 0) {
+            chips.push('<span style="color:var(--fg-subtle);">Untouched (100% Weekly intact)</span>');
+          }
+
+          const rightBtn = cl.rawPreSyncGwPct >= 0.5
+            ? ('<button type="button" class="cook-tag-link" onclick="openPreSyncModal(event, \\'' + escapeHtml(m.id) + '\\')">' +
+                (cl.preSyncCook ? ('Edit tag (' + escapeHtml(cl.preSyncCook) + ')') : 'Tag pre-sync cook') +
+              '</button>')
+            : '';
+
+          return '<div class="op-item">' +
+            '<div class="op-top">' +
+              '<div class="op-ident">' +
+                '<span class="status-dot' + dotCls + '"></span>' +
+                '<span class="op-title">' + escapeHtml(m.displayName) + '</span>' +
+                (uInfo.isWeeklyCapped ? ('<span class="wkcap-badge' + (usablePct <= 10 ? ' crit' : '') + '">WK CAP · ~' + usablePct + '% 5h</span>') : '') +
+                '<span class="op-where">' + statusNote + '</span>' +
+              '</div>' +
+              '<div class="op-kpis">' +
+                '<span>Cooked <b>' + usedGw.toFixed(1) + '% wk</b></span>' +
+                '<span>Remaining <b style="color:' + statusColor(uInfo.effGw ?? 1) + ';">' + remGwPct + '% wk</b></span>' +
+                '<span>Usable 5h <b>' + usablePct + '%</b></span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="op-stack-track">' + (segs.length > 0 ? segs.join('') : '') + '</div>' +
+            '<div class="op-breakdown-row">' +
+              '<div class="op-chips">' + chips.join('') + '</div>' +
+              '<div>' + rightBtn + '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+
+      // Panel 4: Recent Cook & Handoff Log (Coalesced Coding Sessions + 0%-Burn Check-ins)
+      const ot = (roomData && roomData.operatorTelemetry) || { operators: [], accounts: [], models: [], events: [], checkIns: [] };
+      const allEv = ot.events || [];
+      const SESSION_GAP_MS = 45 * 60 * 1000;
+      const openByAcct = new Map();
+      const closedSessions = [];
+
+      for (let i = 0; i < allEv.length; i++) {
+        const ev = allEv[i];
+        const t = ev[0];
+        if (t < floorT || t > ceilT) continue;
+        const opName = ot.operators[ev[1]] || 'Operator';
+        const acctName = ot.accounts[ev[2]] || 'Account';
+        const modName = ot.models[ev[3]] || 'Gemini';
+        if (modName === 'Pre-sync (Tagged)') continue;
+        const g5 = Number(ev[4] || 0);
+        const gw = Number(ev[5] || 0);
+        const c5 = Number(ev[6] || 0);
+        const cw = Number(ev[7] || 0);
+        const cr = Number(ev[8] || 0);
+        if (g5 <= 0 && gw <= 0 && c5 <= 0 && cw <= 0 && cr <= 0) continue;
+
+        const curOpen = openByAcct.get(acctName);
+        if (curOpen && curOpen.operator === opName && (t - curOpen.endAt) <= SESSION_GAP_MS) {
+          curOpen.endAt = t;
+          curOpen.g5 += g5;
+          curOpen.gw += gw;
+          curOpen.c5 += c5;
+          curOpen.cw += cw;
+          curOpen.cr += cr;
+          curOpen.bursts += 1;
+          curOpen.model = modName || curOpen.model;
+        } else {
+          if (curOpen) closedSessions.push(curOpen);
+          const nextSess = {
+            kind: 'cook',
+            operator: opName,
+            account: acctName,
+            model: modName,
+            startAt: t,
+            endAt: t,
+            g5,
+            gw,
+            c5,
+            cw,
+            cr,
+            bursts: 1
+          };
+          openByAcct.set(acctName, nextSess);
+        }
+      }
+      openByAcct.forEach(s => closedSessions.push(s));
+
+      (ot.checkIns || []).forEach(ci => {
+        if (!ci || !ci.t || ci.t < floorT || ci.t > ceilT) return;
+        closedSessions.push({
+          kind: 'checkin',
+          operator: ci.operator,
+          account: ci.account,
+          startAt: ci.t,
+          endAt: ci.t,
+          preSyncGwPct: ci.preSyncGwPct || 0,
+          preSyncCook: ci.preSyncCook || ''
+        });
+      });
+
+      closedSessions.sort((a, b) => b.endAt - a.endAt);
+
+      const padClock = (n) => (n < 10 ? '0' + n : '' + n);
+      function formatSessionTime(sAt, eAt) {
+        const dEnd = new Date(eAt);
+        const hhmmEnd = padClock(dEnd.getHours()) + ':' + padClock(dEnd.getMinutes());
+        const ageSec = Math.max(0, Math.floor((nowT - eAt) / 1000));
+        const isToday = new Date(nowT).toDateString() === dEnd.toDateString();
+        const dayPrefix = isToday ? '' : ((dEnd.getMonth() + 1) + '/' + dEnd.getDate() + ' ');
+        if (eAt - sAt < 90 * 1000) {
+          return dayPrefix + hhmmEnd + ' · ' + formatAgoShort(eAt);
+        }
+        const dStart = new Date(sAt);
+        const hhmmStart = padClock(dStart.getHours()) + ':' + padClock(dStart.getMinutes());
+        const durMin = Math.max(1, Math.round((eAt - sAt) / 60000));
+        const durStr = durMin >= 60 ? (Math.floor(durMin / 60) + 'h ' + (durMin % 60) + 'm') : (durMin + 'm');
+        return dayPrefix + hhmmStart + '–' + hhmmEnd + ' (' + durStr + ')' + (ageSec < 900 ? ' · LIVE' : '');
+      }
+
+      let cookFeedHtml = '';
+      if (closedSessions.length === 0) {
+        cookFeedHtml = '<div class="empty-state" style="padding:18px;">No cook sessions or check-ins in this window. Switch Window above to <code>7d</code> or <code>All</code> to inspect older sessions.</div>';
+      } else {
+        cookFeedHtml = '<div class="cook-feed">' + closedSessions.slice(0, 28).map(sess => {
+          const col = getOperatorColor(sess.operator);
+          const isLiveSess = sess.kind === 'cook' && (nowT - sess.endAt) < 15 * 60 * 1000;
+          const timeLabel = formatSessionTime(sess.startAt, sess.endAt);
+
+          if (sess.kind === 'checkin') {
+            const preInfo = sess.preSyncGwPct >= 1
+              ? ('arrived with ' + sess.preSyncGwPct.toFixed(1) + '% wk pre-cooked' + (sess.preSyncCook ? (' · tagged ' + sess.preSyncCook) : ''))
+              : '0% quota moved';
+            return '<div class="cook-row">' +
+              '<div class="cook-time">' +
+                '<span class="status-dot"></span>' +
+                '<span>' + escapeHtml(timeLabel) + '</span>' +
+              '</div>' +
+              '<div class="cook-main">' +
+                '<span class="cook-dot" style="background:' + col + ';"></span>' +
+                '<b>' + escapeHtml(sess.operator) + '</b>' +
+                '<span>checked</span>' +
+                '<span class="cook-acct-tag">' + escapeHtml(sess.account) + '</span>' +
+                '<span style="font-size:11px;color:var(--fg-subtle);">(' + escapeHtml(preInfo) + ')</span>' +
+              '</div>' +
+              '<div class="cook-deltas">' +
+                '<span style="color:var(--fg-subtle);">0.0% burned</span>' +
+              '</div>' +
+            '</div>';
+          }
+
+          const dParts = [];
+          if (sess.g5 > 0) dParts.push('<span class="cook-delta-5h">-' + sess.g5.toFixed(1) + '% 5h</span>');
+          if (sess.gw > 0) dParts.push('<span>-' + sess.gw.toFixed(1) + '% wk</span>');
+          if (sess.c5 > 0 || sess.cw > 0) dParts.push('<span>-' + Math.max(sess.c5, sess.cw).toFixed(1) + '% 3P</span>');
+          if (sess.cr > 0) dParts.push('<span>-' + sess.cr + ' cr</span>');
+          dParts.push('<span style="color:var(--fg-subtle);">' + sess.bursts + (sess.bursts === 1 ? ' burst' : ' bursts') + '</span>');
+
+          return '<div class="cook-row">' +
+            '<div class="cook-time">' +
+              '<span class="status-dot' + (isLiveSess ? ' online live' : '') + '"></span>' +
+              '<span>' + escapeHtml(timeLabel) + '</span>' +
+            '</div>' +
+            '<div class="cook-main">' +
+              '<span class="cook-dot" style="background:' + col + ';"></span>' +
+              '<b>' + escapeHtml(sess.operator) + '</b>' +
+              '<span>cooked</span>' +
+              '<span class="cook-acct-tag">' + escapeHtml(sess.account) + '</span>' +
+              (sess.model ? ('<span class="model-tag">' + escapeHtml(sess.model) + '</span>') : '') +
+            '</div>' +
+            '<div class="cook-deltas">' + dParts.join(' · ') + '</div>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+
+      // Panel 5: 24-Hour Local Clock Squad Coding Activity Heatmap
       const maxHrVal = Math.max(0.5, ...slice.squadHourly24);
       let peakHr = -1, peakVal = 0;
       slice.squadHourly24.forEach((v, h) => {
@@ -3156,6 +3914,16 @@ export function handleDashboardHtml(url?: URL): Response {
         '<div class="ana-panel spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.1s;">' +
           '<div class="ana-head">' +
             '<div>' +
+              '<div class="ana-title">Account Cook Ledger (Who Cooked Each Account?)</div>' +
+              '<div class="ana-sub">Current 7-day Weekly cycle consumption broken down by tracked operators + pre-sync / untracked burn</div>' +
+            '</div>' +
+            '<span class="mono" style="font-size:11px;color:var(--fg-muted);">' + syncedAccts.length + ' synced pools</span>' +
+          '</div>' +
+          acctLedgerHtml +
+        '</div>' +
+        '<div class="ana-panel spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.12s;">' +
+          '<div class="ana-head">' +
+            '<div>' +
               '<div class="ana-title">Operator × Account & Model Attribution</div>' +
               '<div class="ana-sub">Cross-account ' + escapeHtml(metricNames[metricKey] || 'Gemini 5h') + ' consumption attributed per person across account switches</div>' +
             '</div>' +
@@ -3164,6 +3932,16 @@ export function handleDashboardHtml(url?: URL): Response {
           matrixRowsHtml +
         '</div>' +
         '<div class="ana-panel spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.14s;">' +
+          '<div class="ana-head">' +
+            '<div>' +
+              '<div class="ana-title">Recent Cook & Handoff Log</div>' +
+              '<div class="ana-sub">Chronological coding sessions and 0%-burn account check-ins within the selected ' + escapeHtml(chartRangeKey.toUpperCase()) + ' window</div>' +
+            '</div>' +
+            '<span class="mono" style="font-size:11px;color:var(--fg-muted);">' + closedSessions.length + (closedSessions.length === 1 ? ' session' : ' sessions') + '</span>' +
+          '</div>' +
+          cookFeedHtml +
+        '</div>' +
+        '<div class="ana-panel spotlight-box' + (doEntrance ? ' entrance' : '') + '" style="animation-delay:0.16s;">' +
           '<div class="ana-head">' +
             '<div>' +
               '<div class="ana-title">24-Hour Coding Activity Rhythm (Local Time)</div>' +

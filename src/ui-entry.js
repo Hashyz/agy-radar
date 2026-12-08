@@ -635,28 +635,36 @@ function renderSideAnalysisView(visibleMembers, elapsedSec) {
     .filter((o) => o.totG5 > 0 || o.isOnline)
     .sort((a, b) => b.totG5 - a.totG5 || (b.isOnline ? 1 : 0) - (a.isOnline ? 1 : 0));
 
-  // Smart Next Pool Advisor
+  // Smart Next Pool Advisor (Weekly-Bottleneck aware)
   const cands = synced
     .map((m) => {
       const sel = (Array.isArray(m.accounts) && m.accounts[0]) || null;
       const s = sel?.summary || m.summary || {};
       const origR = s.gemini5hResetSec || 0;
       const remR = Math.max(0, origR - elapsedSec);
-      const g5 = getSideLivePct(m, 'g5', elapsedSec) ?? 0;
+      const uInfo = getSideUsable5h(m, elapsedSec);
+      const g5 = uInfo.usable5h >= 0 ? uInfo.usable5h * 100 : (getSideLivePct(m, 'g5', elapsedSec) ?? 0);
+      const wkCapped = Boolean(uInfo.isWeeklyCapped);
       const occOther = Boolean(m.isOnline && m.activeUsers?.length && !m.isSelf);
-      const expiringBonus = !occOther && g5 >= 18 && remR > 0 && remR <= 4500;
-      let score = g5 + (expiringBonus ? 55 : 0) - (occOther ? 32 : 0) - (m.userCollision ? 50 : 0);
-      return { m, name: m.displayName, g5, remR, occOther, expiringBonus, score };
+      const expiringBonus = !wkCapped && !occOther && g5 >= 18 && remR > 0 && remR <= 4500;
+      let score =
+        g5 +
+        (expiringBonus ? 55 : 0) -
+        (wkCapped ? 45 : 0) -
+        (occOther ? 32 : 0) -
+        (m.userCollision ? 50 : 0);
+      return { m, name: m.displayName, g5, remR, occOther, expiringBonus, wkCapped, score };
     })
     .sort((a, b) => b.score - a.score);
 
   const best = cands[0];
   const ps = currentState?.roomData?.poolSummary || {};
+  const usablePoolCap = ps.deduplicatedUsableGemini5hTotalPct ?? ps.deduplicatedGemini5hTotalPct ?? 100;
   const poolCount = Math.max(1, ps.distinctPoolCount || synced.length);
   const activeHrs = Math.max(0.5, Math.min(winMs, nowT - (Number.isFinite(firstEvT) ? firstEvT : nowT - 3600000)) / 3600000);
   const velHr = squadTot / activeHrs;
   const rechargeHr = poolCount * 20;
-  const runwayStr = velHr <= rechargeHr * 0.92 ? 'Continuous' : `~${((ps.deduplicatedGemini5hTotalPct || 100) / Math.max(1, velHr - rechargeHr * 0.5)).toFixed(1)}h`;
+  const runwayStr = velHr <= rechargeHr * 0.92 ? 'Continuous' : `~${(usablePoolCap / Math.max(1, velHr - rechargeHr * 0.5)).toFixed(1)}h`;
 
   const advisorCardHtml = best
     ? `<div class="card spotlight-box">
@@ -798,10 +806,27 @@ function renderLocalPreviewCard(localPreview) {
 
 function getEffective5h(m, elapsedSec) {
   if (!m.hasSynced) return -1;
-  const s = m.summary || {};
+  const sel = (Array.isArray(m.accounts) && m.accounts[0]) || null;
+  const s = sel?.summary || m.summary || {};
   const rem = Math.max(0, (s.gemini5hResetSec || 0) - elapsedSec);
   if (s.gemini5hResetSec > 0 && rem === 0) return 1;
   return s.gemini5h ?? 1;
+}
+
+function getSideUsable5h(m, elapsedSec) {
+  if (!m.hasSynced) return { raw5h: -1, usable5h: -1, effGw: null, isWeeklyCapped: false };
+  const raw5h = getEffective5h(m, elapsedSec);
+  const sel = (Array.isArray(m.accounts) && m.accounts[0]) || null;
+  const s = sel?.summary || m.summary || {};
+  if (s.geminiWeekly === null || s.geminiWeekly === undefined) {
+    return { raw5h, usable5h: raw5h, effGw: null, isWeeklyCapped: false };
+  }
+  const gwRem = Math.max(0, (s.geminiWeeklyResetSec || 0) - elapsedSec);
+  const effGw = s.geminiWeeklyResetSec > 0 && gwRem === 0 ? 1 : s.geminiWeekly;
+  const lowThresh = currentState?.roomData?.room?.lowThreshold || 0.15;
+  const usable5h = Math.min(raw5h, Math.min(1, effGw * 3.2));
+  const isWeeklyCapped = effGw <= lowThresh || (raw5h - usable5h >= 0.15 && effGw < 0.25);
+  return { raw5h, usable5h, effGw, isWeeklyCapped };
 }
 
 function sortMembers(list, elapsedSec) {
@@ -810,9 +835,12 @@ function sortMembers(list, elapsedSec) {
       if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
       return (b.lastUsedAt || 0) - (a.lastUsedAt || 0);
     }
-    const a5 = getEffective5h(a, elapsedSec);
-    const b5 = getEffective5h(b, elapsedSec);
-    if (Math.abs(b5 - a5) > 0.005) return b5 - a5;
+    const aU = getSideUsable5h(a, elapsedSec);
+    const bU = getSideUsable5h(b, elapsedSec);
+    if (Math.abs(bU.usable5h - aU.usable5h) > 0.005) return bU.usable5h - aU.usable5h;
+    const aGw = aU.effGw ?? 1;
+    const bGw = bU.effGw ?? 1;
+    if (Math.abs(bGw - aGw) > 0.01) return bGw - aGw;
     if (Boolean(a.isOnline) !== Boolean(b.isOnline)) return a.isOnline ? -1 : 1;
     return (b.lastUsedAt || 0) - (a.lastUsedAt || 0);
   });
@@ -905,10 +933,11 @@ function render() {
   let bestAvail = null;
   for (const m of visibleMembers) {
     if (!m.hasSynced) continue;
-    const v = getEffective5h(m, elapsedSec);
-    if (!bestAvail || v > bestAvail.val) bestAvail = { name: m.displayName, val: v };
+    const u = getSideUsable5h(m, elapsedSec);
+    if (!bestAvail || u.usable5h > bestAvail.val) bestAvail = { name: m.displayName, val: u.usable5h };
   }
   const ps = currentState.roomData?.poolSummary || {};
+  const sideUsableCap = ps.deduplicatedUsableGemini5hTotalPct ?? ps.deduplicatedGemini5hTotalPct ?? 0;
 
   const miniRibbonHtml =
     visibleMembers.length >= 1
@@ -916,16 +945,16 @@ function render() {
           visibleMembers.length >= 2
             ? `<div class="mini-ribbon spotlight-box">
                 <div class="mini-cell">
-                  <div class="mini-kicker">Best 5h Headroom</div>
+                  <div class="mini-kicker">Best Usable 5h</div>
                   <div class="mini-val-row">
                     <span class="mini-val" id="spBestVal">${bestAvail ? `${Math.round(bestAvail.val * 100)}%` : '—'}</span>
                     <span class="mini-sub" id="spBestSub">${bestAvail ? escapeHtml(bestAvail.name) : ''}</span>
                   </div>
                 </div>
                 <div class="mini-cell">
-                  <div class="mini-kicker">Combined 5h</div>
+                  <div class="mini-kicker">Usable 5h</div>
                   <div class="mini-val-row">
-                    <span class="mini-val">${ps.distinctPoolCount ? `${ps.deduplicatedGemini5hTotalPct ?? 0}%` : '—'}</span>
+                    <span class="mini-val">${ps.distinctPoolCount ? `${sideUsableCap}%` : '—'}</span>
                     <span class="mini-sub">${ps.distinctPoolCount || visibleMembers.length} pools</span>
                   </div>
                 </div>
@@ -1005,8 +1034,9 @@ function render() {
         ${dispModel ? `<span class="model-tag">${escapeHtml(dispModel)}</span>` : ''}
       </div>`;
     } else {
+      const verb = m.lastTouchWasCheckOnly ? 'Checked:' : m.lastCook ? 'Cooked:' : 'Last:';
       const lastWho = lastUser?.name
-        ? `Last: <span class="op-name">${escapeHtml(lastUser.name)}</span> · `
+        ? `${verb} <span class="op-name">${escapeHtml(lastUser.name)}</span> · `
         : 'Used ';
       metaStripHtml = `<div class="meta-strip">
         <span>${lastWho}${agoHtml}<span class="nosync-badge">No sync</span></span>

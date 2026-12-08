@@ -23,10 +23,14 @@ export interface PoolAnalysisEntry {
   sharedBurnBreakdown: Array<{ name: string; weeklyUsedPct: number; fiveHourUsedPct: number }>;
 }
 
+export const WEEKLY_TO_5H_RATIO = 3.2; // 1% Gemini Weekly supports ~3.2% of one 5h window (~31.25% wk = 1 full 5h window)
+
 export interface RoomPoolSummary {
   distinctPoolCount: number;
   sharedPoolCount: number;
-  deduplicatedGemini5hTotalPct: number; // e.g. 185% across 2 independent pools
+  weeklyCappedPoolCount: number;
+  deduplicatedGemini5hTotalPct: number; // raw 5h sum across distinct pools
+  deduplicatedUsableGemini5hTotalPct: number; // weekly-bottleneck-capped usable 5h sum
   deduplicatedGeminiWeeklyAvgPct: number;
   byEntityId: Map<string, PoolAnalysisEntry>;
 }
@@ -230,7 +234,9 @@ export function analyzeRoomPools(
   }
 
   let sharedPoolCount = 0;
+  let weeklyCappedPoolCount = 0;
   let deduplicated5hSum = 0;
+  let deduplicatedUsable5hSum = 0;
   let deduplicatedWeeklySum = 0;
   let countedPools = 0;
 
@@ -241,7 +247,17 @@ export function analyzeRoomPools(
     const freshest = [...membersInPool].sort((a, b) => b.lastSyncedAt - a.lastSyncedAt)[0];
     const f5h = getBucketInfo(freshest.groups, 'gemini-5h', '5h');
     const fWk = getBucketInfo(freshest.groups, 'gemini-weekly', 'weekly');
-    if (f5h) deduplicated5hSum += f5h.effFrac * 100;
+    const raw5hPct = f5h ? f5h.effFrac * 100 : 0;
+    const wkPct = fWk ? fWk.effFrac * 100 : null;
+    const usable5hPct =
+      wkPct !== null ? Math.min(raw5hPct, Math.min(100, wkPct * WEEKLY_TO_5H_RATIO)) : raw5hPct;
+    if (f5h) {
+      deduplicated5hSum += raw5hPct;
+      deduplicatedUsable5hSum += usable5hPct;
+      if (wkPct !== null && (wkPct <= 15 || (raw5hPct - usable5hPct >= 15 && wkPct < 25))) {
+        weeklyCappedPoolCount++;
+      }
+    }
     if (fWk) deduplicatedWeeklySum += fWk.effFrac * 100;
     countedPools++;
 
@@ -348,7 +364,9 @@ export function analyzeRoomPools(
   return {
     distinctPoolCount: countedPools,
     sharedPoolCount,
+    weeklyCappedPoolCount,
     deduplicatedGemini5hTotalPct: Math.round(deduplicated5hSum),
+    deduplicatedUsableGemini5hTotalPct: Math.round(deduplicatedUsable5hSum),
     deduplicatedGeminiWeeklyAvgPct:
       countedPools > 0 ? Math.round(deduplicatedWeeklySum / countedPools) : 0,
     byEntityId,

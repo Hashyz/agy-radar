@@ -53,6 +53,7 @@ export interface MemberRow {
   is_hidden?: number;
   last_device_member_id?: string;
   plan_override?: string;
+  pre_sync_cook?: string;
   used_by_json?: string;
   created_at: number;
 }

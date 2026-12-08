@@ -1,5 +1,5 @@
 import { dispatchRoomAlert, evaluatePushAlerts } from './alerts';
-import { analyzeRoomPools, PoolEntityInput } from './pools';
+import { analyzeRoomPools, PoolEntityInput, WEEKLY_TO_5H_RATIO } from './pools';
 import {
   Env,
   MemberAccountRow,
@@ -65,6 +65,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
       is_hidden INTEGER NOT NULL DEFAULT 0,
       last_device_member_id TEXT NOT NULL DEFAULT '',
       plan_override TEXT NOT NULL DEFAULT '',
+      pre_sync_cook TEXT NOT NULL DEFAULT '',
       used_by_json TEXT NOT NULL DEFAULT '[]',
       created_at INTEGER NOT NULL,
       FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE
@@ -123,6 +124,7 @@ export async function ensureSchema(db: D1Database): Promise<void> {
   await db.prepare(`ALTER TABLE members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN last_device_member_id TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN plan_override TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
+  await db.prepare(`ALTER TABLE members ADD COLUMN pre_sync_cook TEXT NOT NULL DEFAULT ''`).run().catch(() => {});
   await db.prepare(`ALTER TABLE members ADD COLUMN used_by_json TEXT NOT NULL DEFAULT '[]'`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0`).run().catch(() => {});
   await db.prepare(`ALTER TABLE member_accounts ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'active'`).run().catch(() => {});
@@ -412,6 +414,38 @@ function parseUsedBy(raw?: string): UsedBySession[] {
   } catch {
     return [];
   }
+}
+
+function resolveSnapshotOperator(
+  snap: SnapshotRow,
+  sessionsAsc: UsedBySession[],
+  fallbackName: string
+): string {
+  if (snap.operator_name && snap.operator_name.trim()) {
+    return snap.operator_name.trim();
+  }
+  if (sessionsAsc.length === 1) return sessionsAsc[0].userName;
+  if (sessionsAsc.length >= 2) {
+    const match = sessionsAsc.find((s) => (s.lastActiveAt || 0) >= snap.recorded_at - 10 * 60 * 1000);
+    return match ? match.userName : sessionsAsc[sessionsAsc.length - 1].userName;
+  }
+  return fallbackName || 'Operator';
+}
+
+function computeUsableGemini5h(
+  g5Frac: number | null,
+  gwFrac: number | null,
+  lowThreshold: number
+): { usableGemini5h: number | null; isWeeklyCapped: boolean } {
+  if (g5Frac === null) return { usableGemini5h: null, isWeeklyCapped: false };
+  if (gwFrac === null) return { usableGemini5h: g5Frac, isWeeklyCapped: false };
+  const usable = Math.min(g5Frac, Math.min(1, gwFrac * WEEKLY_TO_5H_RATIO));
+  const isWeeklyCapped =
+    gwFrac <= lowThreshold || (g5Frac - usable >= 0.15 && gwFrac < 0.25);
+  return {
+    usableGemini5h: Math.round(usable * 1000) / 1000,
+    isWeeklyCapped,
+  };
 }
 
 function upsertUsedBy(
@@ -932,13 +966,22 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
     const autoInitialTitle =
       !targetMember.active_account_key && maskedEmail ? maskedEmail : targetMember.display_name;
 
+    // Auto-clear manual pre_sync_cook tag if Gemini Weekly experienced a new cycle reset (>= +20% jump)
+    const prevFracsForReset = extractBucketFractions(prevGroups);
+    const nextFracsForReset = extractBucketFractions(nextGroups);
+    const weeklyResetOccurred =
+      prevFracsForReset.geminiWeekly !== null &&
+      nextFracsForReset.geminiWeekly !== null &&
+      nextFracsForReset.geminiWeekly - prevFracsForReset.geminiWeekly >= 0.2;
+    const nextPreSyncCook = weeklyResetOccurred ? '' : targetMember.pre_sync_cook || '';
+
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE members SET last_device_member_id = '' WHERE room_id = ? AND last_device_member_id = ? AND id != ?`
       ).bind(room.id, member.id, targetMember.id),
       env.DB.prepare(
         `UPDATE members
-         SET display_name = ?, last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?, last_device_member_id = ?, used_by_json = ?
+         SET display_name = ?, last_model = ?, masked_email = ?, active_account_key = ?, remaining_credits = ?, quotas_json = ?, last_synced_at = ?, last_used_at = ?, sync_state = ?, last_device_member_id = ?, pre_sync_cook = ?, used_by_json = ?
          WHERE id = ?`
       ).bind(
         autoInitialTitle,
@@ -951,6 +994,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         nextLastUsedAt,
         nextSyncState,
         member.id,
+        nextPreSyncCook,
         nextUsedByJson,
         targetMember.id
       ),
@@ -1286,6 +1330,12 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         const acctIsLiveNow =
           acctIsActive && now - acctLastUsedAt < LIVE_PULSE_WINDOW_MS;
 
+        const aUsable = computeUsableGemini5h(
+          aFracs.gemini5h,
+          aFracs.geminiWeekly,
+          room.low_threshold
+        );
+
         return {
           accountKey: a.account_key,
           maskedEmail: displayEmail,
@@ -1302,6 +1352,8 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           groups: aEffGroups,
           summary: {
             gemini5h: aFracs.gemini5h,
+            usableGemini5h: aUsable.usableGemini5h,
+            isWeeklyCapped: aUsable.isWeeklyCapped,
             geminiWeekly: aFracs.geminiWeekly,
             claude5h: aFracs.claude5h,
             claudeWeekly: aFracs.claudeWeekly,
@@ -1338,6 +1390,9 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
           : isOnline && now - memLastUsedAt < LIVE_PULSE_WINDOW_MS);
 
       const sessions = parseUsedBy(m.used_by_json);
+      const sessionsAscForLedger = [...sessions].sort(
+        (a, b) => (a.lastActiveAt || 0) - (b.lastActiveAt || 0)
+      );
       const activeUserSet = new Set<string>();
       if (!memIsNoSync) {
         for (const s of sessions) {
@@ -1351,6 +1406,162 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       const lastUser = sortedByRecent[0]
         ? { name: sortedByRecent[0].userName, at: sortedByRecent[0].lastActiveAt || memLastUsedAt }
         : null;
+
+      // Build Per-Account Current-Weekly-Cycle Cook Ledger + Last-Cook vs Checked(0%) detector
+      const hasSynced = m.last_synced_at > 0;
+      const mUsable = computeUsableGemini5h(
+        fracs.gemini5h,
+        fracs.geminiWeekly,
+        room.low_threshold
+      );
+      const cycleUsedGwPct =
+        hasSynced && fracs.geminiWeekly !== null
+          ? Math.max(0, Math.round((1 - fracs.geminiWeekly) * 1000) / 10)
+          : 0;
+      const cycleUsedCwPct =
+        hasSynced && fracs.claudeWeekly !== null
+          ? Math.max(0, Math.round((1 - fracs.claudeWeekly) * 1000) / 10)
+          : 0;
+
+      let cycleStartAt =
+        geminiWeeklyResetSec > 0
+          ? now + geminiWeeklyResetSec * 1000 - 7 * 86400 * 1000 - 20 * 60 * 1000
+          : now - 7 * 86400 * 1000;
+      for (let idx = 1; idx < memberSnaps.length; idx++) {
+        const prev = memberSnaps[idx - 1];
+        const cur = memberSnaps[idx];
+        if (
+          prev.gemini_weekly !== null &&
+          cur.gemini_weekly !== null &&
+          cur.gemini_weekly - prev.gemini_weekly >= 0.15
+        ) {
+          cycleStartAt = Math.max(cycleStartAt, cur.recorded_at - 1000);
+        }
+      }
+
+      let lastCook: { name: string; at: number; g5Pct: number; gwPct: number; model: string } | null =
+        null;
+      const cycleOpMap = new Map<
+        string,
+        {
+          name: string;
+          gwPct: number;
+          g5Pct: number;
+          cwPct: number;
+          bursts: number;
+          lastAt: number;
+          taggedGwPct: number;
+        }
+      >();
+
+      for (let idx = 1; idx < memberSnaps.length; idx++) {
+        const prev = memberSnaps[idx - 1];
+        const curr = memberSnaps[idx];
+        const g5Drop =
+          prev.gemini_5h !== null && curr.gemini_5h !== null && prev.gemini_5h - curr.gemini_5h > 0.0005
+            ? Math.round((prev.gemini_5h - curr.gemini_5h) * 1000) / 10
+            : 0;
+        const gwDrop =
+          prev.gemini_weekly !== null &&
+          curr.gemini_weekly !== null &&
+          prev.gemini_weekly - curr.gemini_weekly > 0.0005
+            ? Math.round((prev.gemini_weekly - curr.gemini_weekly) * 1000) / 10
+            : 0;
+        const c5Drop =
+          prev.claude_5h !== null && curr.claude_5h !== null && prev.claude_5h - curr.claude_5h > 0.0005
+            ? Math.round((prev.claude_5h - curr.claude_5h) * 1000) / 10
+            : 0;
+        const cwDrop =
+          prev.claude_weekly !== null &&
+          curr.claude_weekly !== null &&
+          prev.claude_weekly - curr.claude_weekly > 0.0005
+            ? Math.round((prev.claude_weekly - curr.claude_weekly) * 1000) / 10
+            : 0;
+        const crDrop =
+          prev.remaining_credits > curr.remaining_credits
+            ? prev.remaining_credits - curr.remaining_credits
+            : 0;
+
+        if (g5Drop > 0 || gwDrop > 0 || c5Drop > 0 || cwDrop > 0 || crDrop > 0) {
+          const opName = resolveSnapshotOperator(curr, sessionsAscForLedger, m.display_name);
+          const modName = (curr.model_name && curr.model_name.trim()) || m.last_model || 'Gemini';
+          lastCook = {
+            name: opName,
+            at: curr.recorded_at,
+            g5Pct: g5Drop,
+            gwPct: gwDrop,
+            model: modName,
+          };
+
+          if (curr.recorded_at >= cycleStartAt) {
+            const existing = cycleOpMap.get(opName) || {
+              name: opName,
+              gwPct: 0,
+              g5Pct: 0,
+              cwPct: 0,
+              bursts: 0,
+              lastAt: 0,
+              taggedGwPct: 0,
+            };
+            existing.gwPct = Math.round((existing.gwPct + gwDrop) * 10) / 10;
+            existing.g5Pct = Math.round((existing.g5Pct + g5Drop) * 10) / 10;
+            existing.cwPct = Math.round((existing.cwPct + cwDrop) * 10) / 10;
+            existing.bursts += 1;
+            existing.lastAt = Math.max(existing.lastAt, curr.recorded_at);
+            cycleOpMap.set(opName, existing);
+          }
+        }
+      }
+
+      let trackedGwSum = 0;
+      let trackedCwSum = 0;
+      for (const v of cycleOpMap.values()) {
+        trackedGwSum += v.gwPct;
+        trackedCwSum += v.cwPct;
+      }
+      const rawPreSyncGwPct =
+        cycleUsedGwPct >= 0.4
+          ? Math.max(0, Math.round((cycleUsedGwPct - trackedGwSum) * 10) / 10)
+          : 0;
+      const rawPreSyncCwPct =
+        cycleUsedCwPct >= 0.4
+          ? Math.max(0, Math.round((cycleUsedCwPct - trackedCwSum) * 10) / 10)
+          : 0;
+
+      const preSyncCook = (m.pre_sync_cook || '').trim();
+      let untrackedGwPct = rawPreSyncGwPct;
+      if (preSyncCook && rawPreSyncGwPct > 0) {
+        const targetEntry = cycleOpMap.get(preSyncCook) || {
+          name: preSyncCook,
+          gwPct: 0,
+          g5Pct: 0,
+          cwPct: 0,
+          bursts: 0,
+          lastAt: memberSnaps[0]?.recorded_at || m.last_synced_at || 0,
+          taggedGwPct: 0,
+        };
+        targetEntry.gwPct = Math.round((targetEntry.gwPct + rawPreSyncGwPct) * 10) / 10;
+        targetEntry.cwPct = Math.round((targetEntry.cwPct + rawPreSyncCwPct) * 10) / 10;
+        targetEntry.taggedGwPct = rawPreSyncGwPct;
+        cycleOpMap.set(preSyncCook, targetEntry);
+        untrackedGwPct = 0;
+      }
+
+      const cycleCooks = Array.from(cycleOpMap.values()).sort(
+        (a, b) => b.gwPct - a.gwPct || b.g5Pct - a.g5Pct || b.lastAt - a.lastAt
+      );
+
+      const lastTouchWasCheckOnly = Boolean(
+        hasSynced &&
+          !isOnline &&
+          lastUser &&
+          (!lastCook ||
+            (lastUser.at - lastCook.at > 20 * 60 * 1000 && lastCook.name !== lastUser.name) ||
+            lastUser.at - lastCook.at > 45 * 60 * 1000)
+      );
+
+      const firstCycleSnap =
+        memberSnaps.find((s) => s.recorded_at >= cycleStartAt) || memberSnaps[0] || null;
 
       return {
         id: m.id,
@@ -1370,16 +1581,32 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
         isHidden: memIsHidden,
         effectiveHidden,
         planOverride: m.plan_override || '',
+        preSyncCook,
         activeUsers,
         userCollision: activeUsers.length >= 2,
         lastUser,
-        hasSynced: m.last_synced_at > 0,
+        lastCook,
+        lastTouchWasCheckOnly,
+        cookLedger: {
+          cycleUsedGwPct,
+          cycleUsedCwPct,
+          trackedGwPct: Math.round(trackedGwSum * 10) / 10,
+          rawPreSyncGwPct,
+          rawPreSyncCwPct,
+          untrackedGwPct,
+          preSyncCook,
+          firstCycleAt: firstCycleSnap ? firstCycleSnap.recorded_at : m.last_synced_at,
+          cooks: cycleCooks,
+        },
+        hasSynced,
         isOnline,
         isLiveNow,
         groups: effectiveGroups,
         accounts,
         summary: {
           gemini5h: fracs.gemini5h,
+          usableGemini5h: mUsable.usableGemini5h,
+          isWeeklyCapped: mUsable.isWeeklyCapped,
           geminiWeekly: fracs.geminiWeekly,
           claude5h: fracs.claude5h,
           claudeWeekly: fracs.claudeWeekly,
@@ -1539,30 +1766,61 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
 
     // Extract lossless positive burn events [t, opIdx, acctIdx, modIdx, g5Pct, gwPct, c5Pct, cwPct, crSpent]
     const burnEvents: Array<[number, number, number, number, number, number, number, number, number]> = [];
+    const checkIns: Array<{
+      t: number;
+      operator: string;
+      account: string;
+      preSyncGwPct: number;
+      preSyncCook: string;
+    }> = [];
+
     for (const em of enrichedMembers) {
       if (em.effectiveHidden || !em.hasSynced) continue;
       const rawRow = rowById.get(em.id);
       const snaps = snapsByMember.get(em.id) || [];
+      const acctIdx = getAcctIdx(em.id, em.displayName);
+
+      if (em.lastTouchWasCheckOnly && em.lastUser) {
+        checkIns.push({
+          t: em.lastUser.at || em.lastSyncedAt,
+          operator: em.lastUser.name,
+          account: em.displayName,
+          preSyncGwPct: em.cookLedger?.rawPreSyncGwPct || 0,
+          preSyncCook: em.preSyncCook || '',
+        });
+      }
+
+      if (em.preSyncCook && em.cookLedger && em.cookLedger.rawPreSyncGwPct > 0) {
+        const taggedOpIdx = getOpIdx(em.preSyncCook);
+        const taggedModIdx = getModelIdx('Pre-sync (Tagged)');
+        burnEvents.push([
+          em.cookLedger.firstCycleAt || em.lastSyncedAt,
+          taggedOpIdx,
+          acctIdx,
+          taggedModIdx,
+          0,
+          em.cookLedger.rawPreSyncGwPct,
+          0,
+          em.cookLedger.rawPreSyncCwPct || 0,
+          0,
+        ]);
+        if (!opLiveMap.has(em.preSyncCook)) {
+          opLiveMap.set(em.preSyncCook, {
+            name: em.preSyncCook,
+            isOnline: false,
+            isLiveNow: false,
+            currentAccounts: [],
+            lastAccount: em.displayName,
+            lastActiveAt: em.cookLedger.firstCycleAt || 0,
+          });
+        }
+      }
+
       if (snaps.length < 2) continue;
 
-      const acctIdx = getAcctIdx(em.id, em.displayName);
       const sessionsAsc = parseUsedBy(rawRow?.used_by_json).sort(
         (a, b) => (a.lastActiveAt || 0) - (b.lastActiveAt || 0)
       );
-
-      const resolveOp = (snap: SnapshotRow): string => {
-        if (snap.operator_name && snap.operator_name.trim()) {
-          return snap.operator_name.trim();
-        }
-        if (sessionsAsc.length === 1) return sessionsAsc[0].userName;
-        if (sessionsAsc.length >= 2) {
-          const match = sessionsAsc.find(
-            (s) => (s.lastActiveAt || 0) >= snap.recorded_at - 10 * 60 * 1000
-          );
-          return match ? match.userName : sessionsAsc[sessionsAsc.length - 1].userName;
-        }
-        return em.displayName || 'Operator';
-      };
 
       for (let i = 1; i < snaps.length; i++) {
         const prev = snaps[i - 1];
@@ -1589,7 +1847,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
             : 0;
 
         if (g5 > 0 || gw > 0 || c5 > 0 || cw > 0 || cr > 0) {
-          const opName = resolveOp(curr);
+          const opName = resolveSnapshotOperator(curr, sessionsAsc, em.displayName);
           const modName = (curr.model_name && curr.model_name.trim()) || em.lastModel || 'Gemini';
           const oIdx = getOpIdx(opName);
           const mIdx = getModelIdx(modName);
@@ -1609,6 +1867,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       }
     }
     burnEvents.sort((a, b) => a[0] - b[0]);
+    checkIns.sort((a, b) => b.t - a.t);
 
     const operatorTelemetry = {
       operators: opNames,
@@ -1625,6 +1884,7 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
             lastActiveAt: 0,
           }
       ),
+      checkIns,
       // Compact tuple format: [timestamp, opIdx, acctIdx, modelIdx, g5BurnPct, gwBurnPct, c5BurnPct, cwBurnPct, creditsSpent]
       events: burnEvents,
     };
@@ -1635,7 +1895,9 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       poolSummary: {
         distinctPoolCount: poolRes.distinctPoolCount,
         sharedPoolCount: poolRes.sharedPoolCount,
+        weeklyCappedPoolCount: poolRes.weeklyCappedPoolCount,
         deduplicatedGemini5hTotalPct: poolRes.deduplicatedGemini5hTotalPct,
+        deduplicatedUsableGemini5hTotalPct: poolRes.deduplicatedUsableGemini5hTotalPct,
         deduplicatedGeminiWeeklyAvgPct: poolRes.deduplicatedGeminiWeeklyAvgPct,
       },
       operatorTelemetry,
@@ -2013,6 +2275,51 @@ export async function handleApiRequest(request: Request, env: Env, url: URL): Pr
       .run();
 
     return jsonResponse({ ok: true, memberId: targetMemberId, planOverride: nextPlan });
+  }
+
+  // POST /api/rooms/pre-sync-cook (tag or clear who cooked an account's pre-sync weekly deficit)
+  if (path === '/api/rooms/pre-sync-cook' && request.method === 'POST') {
+    const body: any = await request.json().catch(() => ({}));
+    const rawCode = String(body.code || body.inviteCode || '').trim();
+    const targetMemberId = String(body.memberId || '').trim();
+    const nextCook = String(body.cookName ?? '')
+      .trim()
+      .replace(/[<>]/g, '')
+      .slice(0, 40);
+    const memberToken = extractBearerToken(request, body);
+
+    if (!targetMemberId) {
+      return jsonResponse({ ok: false, error: 'Missing memberId.' }, 400);
+    }
+
+    let room: RoomRow | null = null;
+    if (memberToken) {
+      const tokenHash = await sha256Hex(memberToken);
+      const caller = await env.DB.prepare(`SELECT * FROM members WHERE member_token_hash = ?`)
+        .bind(tokenHash)
+        .first<MemberRow>();
+      if (caller) {
+        room = await env.DB.prepare(`SELECT * FROM rooms WHERE id = ?`)
+          .bind(caller.room_id)
+          .first<RoomRow>();
+      }
+    }
+    if (!room && rawCode) {
+      room = await env.DB.prepare(
+        `SELECT * FROM rooms WHERE UPPER(invite_code) = ? OR view_token = ?`
+      )
+        .bind(rawCode.toUpperCase(), rawCode)
+        .first<RoomRow>();
+    }
+    if (!room) {
+      return jsonResponse({ ok: false, error: 'Unauthorized or room not found.' }, 404);
+    }
+
+    await env.DB.prepare(`UPDATE members SET pre_sync_cook = ? WHERE room_id = ? AND id = ?`)
+      .bind(nextCook, room.id, targetMemberId)
+      .run();
+
+    return jsonResponse({ ok: true, memberId: targetMemberId, preSyncCook: nextCook });
   }
 
   return jsonResponse({ ok: false, error: `Unknown endpoint: ${path}` }, 404);
