@@ -3998,41 +3998,77 @@ export function handleDashboardHtml(url?: URL): Response {
       const groups = document.querySelectorAll('#telemetrySvg [data-series-id]');
       groups.forEach((g) => {
         const gid = g.getAttribute('data-series-id');
+        const areaEl = g.querySelector('[data-series-area="1"]');
         if (!hoveredSeriesId) {
           g.style.opacity = '1';
+          if (areaEl && areaEl.getAttribute('data-default-hide') === '1') {
+            areaEl.style.opacity = '0';
+          }
         } else {
-          g.style.opacity = gid === hoveredSeriesId ? '1' : '0.18';
+          const isMatch = gid === hoveredSeriesId;
+          g.style.opacity = isMatch ? '1' : '0.16';
+          if (areaEl && areaEl.getAttribute('data-default-hide') === '1') {
+            areaEl.style.opacity = isMatch ? '1' : '0';
+          }
         }
       });
     }
 
     function getMemberLiveMetric(m, metric, elapsedSec) {
-      if (!m || !m.hasSynced) return { val: null, resetSec: 0 };
+      if (!m || !m.hasSynced) return { val: null, resetSec: 0, resetAtMs: 0, windowMs: 5 * 3600 * 1000 };
       const sel = (m.accounts && m.accounts[0]) || null;
       const s = sel ? (sel.summary || m.summary || {}) : (m.summary || {});
+      const groups = (sel && sel.groups && sel.groups.length ? sel.groups : m.groups) || [];
       if (metric === 'cr') {
         const cr = sel ? (sel.remainingCredits ?? m.remainingCredits ?? 0) : (m.remainingCredits ?? 0);
-        return { val: cr, resetSec: 0 };
+        return { val: cr, resetSec: 0, resetAtMs: 0, windowMs: 0 };
       }
       const map = {
-        g5: { f: s.gemini5h, r: s.gemini5hResetSec },
-        gw: { f: s.geminiWeekly, r: s.geminiWeeklyResetSec },
-        c5: { f: s.claude5h, r: s.claude5hResetSec },
-        cw: { f: s.claudeWeekly, r: s.claudeWeeklyResetSec }
+        g5: { f: s.gemini5h, r: s.gemini5hResetSec, bid: 'gemini-5h', win: '5h', winMs: 5 * 3600 * 1000 },
+        gw: { f: s.geminiWeekly, r: s.geminiWeeklyResetSec, bid: 'gemini-weekly', win: 'weekly', winMs: 7 * 86400 * 1000 },
+        c5: { f: s.claude5h, r: s.claude5hResetSec, bid: '3p-5h', win: '5h', winMs: 5 * 3600 * 1000 },
+        cw: { f: s.claudeWeekly, r: s.claudeWeeklyResetSec, bid: '3p-weekly', win: 'weekly', winMs: 7 * 86400 * 1000 }
       };
       const entry = map[metric];
-      if (!entry || entry.f === null || entry.f === undefined) return { val: null, resetSec: 0 };
+      if (!entry || entry.f === null || entry.f === undefined) {
+        return { val: null, resetSec: 0, resetAtMs: 0, windowMs: 5 * 3600 * 1000 };
+      }
+
+      let resetAtMs = 0;
+      for (let gi = 0; gi < groups.length; gi++) {
+        const g = groups[gi];
+        const gName = String(g.name || '').toLowerCase();
+        const buckets = g.buckets || [];
+        for (let bi = 0; bi < buckets.length; bi++) {
+          const b = buckets[bi];
+          const matchBucket =
+            b.id === entry.bid ||
+            (entry.bid.startsWith('gemini') && gName.includes('gemini') && b.window === entry.win) ||
+            (entry.bid.startsWith('3p') && (gName.includes('claude') || gName.includes('gpt')) && b.window === entry.win);
+          if (matchBucket) {
+            const parsedMs = Date.parse(b.reset_time || '');
+            if (!isNaN(parsedMs) && parsedMs > 86400000) resetAtMs = parsedMs;
+            break;
+          }
+        }
+        if (resetAtMs > 0) break;
+      }
+
       const origR = entry.r || 0;
       const remR = Math.max(0, origR - elapsedSec);
       const justReset = origR > 0 && remR === 0;
       return {
         val: justReset ? 100 : Math.max(0, Math.min(100, entry.f * 100)),
-        resetSec: remR
+        resetSec: remR,
+        resetAtMs,
+        windowMs: entry.winMs
       };
     }
 
-    /* Synthesize telemetry-accurate nodes: hold flat while idle, vertical jump on window resets, smooth burn while active */
-    function synthesizeTelemetryNodes(rawPts, minT, maxT, nowT, liveVal, isCredits) {
+    /* Synthesize physics-accurate telemetry nodes: exact reset_time jumps, <=windowMs idle recovery to 100%, smooth active burn */
+    function synthesizeTelemetryNodes(rawPts, minT, maxT, nowT, liveVal, isCredits, opts) {
+      const windowMs = (opts && opts.windowMs) || (5 * 3600 * 1000);
+      const resetAtMs = (opts && opts.resetAtMs) || 0;
       if (!rawPts || rawPts.length === 0) {
         if (liveVal !== null && liveVal !== undefined && nowT >= minT) {
           return { nodes: [{ t: Math.max(minT, nowT - 60000), val: liveVal }, { t: Math.min(maxT, nowT), val: liveVal }], resets: [] };
@@ -4052,8 +4088,24 @@ export function handleDashboardHtml(url?: URL): Response {
         if (dt <= 0) continue;
         const dv = B.val - A.val;
 
-        if (!isCredits && dv >= 2.5) {
-          // Quota window reset jump: hold flat at A.val until reset moment, then step vertically
+        if (!isCredits && dt > windowMs && A.val < 99.5) {
+          // Account was idle longer than a full quota window (e.g. >5h overnight):
+          // Previous window finished resetting to 100% within <= windowMs of A.t, then held 100% until new session started
+          const estResetT = A.t + windowMs;
+          fullNodes.push({ t: Math.max(A.t + 1, estResetT - 500), val: A.val, stepHold: true });
+          fullNodes.push({ t: estResetT, val: 100, isReset: true });
+          resets.push({ t: estResetT, val: 100, fromVal: A.val });
+
+          if (B.val < 99.6) {
+            const exactNewStart =
+              (resetAtMs > B.t && (resetAtMs - windowMs) > estResetT && (resetAtMs - windowMs) < B.t)
+                ? (resetAtMs - windowMs)
+                : Math.max(estResetT + 1000, B.t - Math.min(20 * 60 * 1000, (B.t - estResetT) * 0.25));
+            fullNodes.push({ t: exactNewStart, val: 100 });
+          }
+          fullNodes.push({ t: B.t, val: B.val });
+        } else if (!isCredits && dv >= 2.5) {
+          // In-session quota window reset jump: hold flat at A.val until reset moment, then step vertically
           const preT = Math.max(A.t + 1, B.t - 500);
           fullNodes.push({ t: preT, val: A.val, stepHold: true });
           fullNodes.push({ t: B.t, val: B.val, isReset: true });
@@ -4073,10 +4125,28 @@ export function handleDashboardHtml(url?: URL): Response {
       if (liveVal !== null && liveVal !== undefined && liveEndT > last.t + 3000) {
         const dvLive = liveVal - last.val;
         if (!isCredits && dvLive >= 2.5) {
-          const preT = Math.max(last.t + 1, liveEndT - 500);
+          // Place auto-reset at real bucket reset_time (or <= windowMs after last burn), NEVER dragged forward to NOW
+          const actualResetT =
+            (resetAtMs > last.t && resetAtMs <= liveEndT)
+              ? resetAtMs
+              : Math.min(liveEndT, last.t + windowMs);
+          const preT = Math.max(last.t + 1, actualResetT - 500);
           fullNodes.push({ t: preT, val: last.val, stepHold: true });
-          fullNodes.push({ t: liveEndT, val: liveVal, isReset: true });
-          resets.push({ t: liveEndT, val: liveVal, fromVal: last.val });
+          fullNodes.push({ t: actualResetT, val: liveVal, isReset: true });
+          resets.push({ t: actualResetT, val: liveVal, fromVal: last.val });
+          if (liveEndT > actualResetT + 1000) {
+            fullNodes.push({ t: liveEndT, val: liveVal });
+          }
+        } else if (!isCredits && (liveEndT - last.t) > windowMs && last.val < 99.5 && liveVal >= 99.5) {
+          const actualResetT =
+            (resetAtMs > last.t && resetAtMs <= liveEndT)
+              ? resetAtMs
+              : Math.min(liveEndT, last.t + windowMs);
+          fullNodes.push({ t: Math.max(last.t + 1, actualResetT - 500), val: last.val, stepHold: true });
+          fullNodes.push({ t: actualResetT, val: 100, isReset: true });
+          if (liveEndT > actualResetT + 1000) {
+            fullNodes.push({ t: liveEndT, val: liveVal });
+          }
         } else if (liveEndT - last.t > 25 * 60 * 1000 && Math.abs(dvLive) > 0.35) {
           fullNodes.push({ t: Math.max(last.t + 1000, liveEndT - 8 * 60 * 1000), val: last.val });
           fullNodes.push({ t: liveEndT, val: liveVal });
@@ -4298,12 +4368,16 @@ export function handleDashboardHtml(url?: URL): Response {
       const raw = (m.history || [])
         .filter(p => p.t >= nowT - 86400000 && p.g5 !== null && p.g5 !== undefined)
         .map(p => ({ t: p.t, val: p.g5 }));
-      const live = getMemberLiveMetric(m, 'g5', elapsedSec).val;
+      const liveObj = getMemberLiveMetric(m, 'g5', elapsedSec);
+      const live = liveObj.val;
       if (raw.length === 0 && live === null) {
         return '<span class="mono" style="color:var(--fg-subtle);font-size:11px;">—</span>';
       }
       const minT = raw.length > 0 ? Math.min(raw[0].t, nowT - 15 * 60000) : (nowT - 3600000);
-      const { nodes } = synthesizeTelemetryNodes(raw, minT, nowT, nowT, live, false);
+      const { nodes } = synthesizeTelemetryNodes(raw, minT, nowT, nowT, live, false, {
+        resetAtMs: liveObj.resetAtMs,
+        windowMs: liveObj.windowMs
+      });
       if (nodes.length === 0) return '<span class="mono" style="color:var(--fg-subtle);font-size:11px;">—</span>';
 
       const W = 86, H = 24, pad = 2.5;
@@ -4409,6 +4483,8 @@ export function handleDashboardHtml(url?: URL): Response {
           inWin,
           liveVal: liveInfo.val,
           resetSec: liveInfo.resetSec,
+          resetAtMs: liveInfo.resetAtMs,
+          windowMs: liveInfo.windowMs,
           burnRateHr,
           muted: hiddenChartIds.has(m.id)
         };
@@ -4447,8 +4523,11 @@ export function handleDashboardHtml(url?: URL): Response {
           });
           if (maxResetMs > 0) {
             const histSpan = Math.max(1800000, nowT - minT);
-            const desiredForecast = Math.min(maxResetMs * 1.1, histSpan * 0.25);
-            maxT = nowT + Math.max(desiredForecast, Math.min(maxResetMs * 1.04, histSpan * 0.28));
+            // Guarantee comfortable right padding past the furthest scheduled 5h reset (up to 48% of historical span)
+            const targetHorizon = is5h
+              ? Math.min(Math.max(maxResetMs * 1.12, histSpan * 0.14), Math.max(maxResetMs * 1.12, histSpan * 0.45))
+              : Math.min(maxResetMs * 1.08, histSpan * 0.34);
+            maxT = nowT + targetHorizon;
           }
         }
       }
@@ -4602,15 +4681,20 @@ export function handleDashboardHtml(url?: URL): Response {
           gridSvg += '<text x="' + (padL + 6) + '" y="' + (Number(ty) - 4) + '" fill="rgba(248, 113, 113, 0.72)" font-family="JetBrains Mono, monospace" font-size="9.5">ALERT ' + threshPct + '%</text>';
         }
 
+        const hideMultiFillsByDefault = activeMetas.length >= 3;
+
         activeMetas.forEach((s, sIdx) => {
           const gradId = 'obsGrad_' + sIdx;
           defsSvg += '<linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1">' +
-            '<stop offset="0%" stop-color="' + s.stroke + '" stop-opacity="0.20" />' +
+            '<stop offset="0%" stop-color="' + s.stroke + '" stop-opacity="0.14" />' +
             '<stop offset="88%" stop-color="' + s.stroke + '" stop-opacity="0.01" />' +
             '<stop offset="100%" stop-color="' + s.stroke + '" stop-opacity="0.0" />' +
           '</linearGradient>';
 
-          const synth = synthesizeTelemetryNodes(s.allValid, minT, maxT, nowT, s.liveVal, isCredits);
+          const synth = synthesizeTelemetryNodes(s.allValid, minT, maxT, nowT, s.liveVal, isCredits, {
+            resetAtMs: s.resetAtMs,
+            windowMs: s.windowMs
+          });
           if (synth.nodes.length === 0) return;
 
           const sp = buildMonotoneSpline(synth.nodes, toX, toY, 0, maxY);
@@ -4618,45 +4702,40 @@ export function handleDashboardHtml(url?: URL): Response {
 
           let groupInner = '';
           if (sp.pts.length > 1 && sp.areaD) {
-            groupInner += '<path d="' + sp.areaD + '" fill="url(#' + gradId + ')" />';
+            const isHovered = hoveredSeriesId && hoveredSeriesId === s.id;
+            const areaOpacity = hideMultiFillsByDefault ? (isHovered ? '1' : '0') : '1';
+            groupInner += '<path data-series-area="1" data-default-hide="' + (hideMultiFillsByDefault ? '1' : '0') + '" d="' + sp.areaD + '" fill="url(#' + gradId + ')" style="opacity:' + areaOpacity + ';transition:opacity 0.16s;" />';
           }
           groupInner += '<path d="' + sp.lineD + '" fill="none" stroke="' + s.stroke + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />';
 
-          // Reset event markers along curve
-          synth.resets.forEach(r => {
-            const rx = toX(r.t).toFixed(1);
-            const ry = toY(r.val).toFixed(1);
-            groupInner += '<circle cx="' + rx + '" cy="' + ry + '" r="3.2" fill="#09090b" stroke="' + s.stroke + '" stroke-width="1.6" />';
-          });
+          // Origin node dot only when an account newly joined telemetry mid-window
+          const startPt = sp.pts[0];
+          if (startPt && startPt.t > minT + domainSpan * 0.04) {
+            groupInner += '<circle cx="' + startPt.x.toFixed(1) + '" cy="' + startPt.y.toFixed(1) + '" r="2.3" fill="#09090b" stroke="' + s.stroke + '" stroke-width="1.5" />';
+          }
 
-          // Live endpoint dot
+          // Live endpoint dot at NOW (with dark 1.2px halo so co-located 100% lines remain crisp)
           const endPt = sp.pts[sp.pts.length - 1];
-          groupInner += '<circle cx="' + endPt.x.toFixed(1) + '" cy="' + endPt.y.toFixed(1) + '" r="3.2" fill="' + s.stroke + '" />';
+          groupInner += '<circle cx="' + endPt.x.toFixed(1) + '" cy="' + endPt.y.toFixed(1) + '" r="2.7" fill="' + s.stroke + '" stroke="#09090b" stroke-width="1.2" />';
 
-          // Forecast trajectory (Now -> Projected Reset -> 100%)
+          // Deterministic Forecast trajectory (Hold current % flat from NOW -> Step cleanly to 100% at exact reset_time)
           let forecastEval = null;
           if (showNowDivider && s.liveVal !== null && s.liveVal < 99.5 && s.resetSec > 0) {
             const resetT = nowT + s.resetSec * 1000;
-            const projSlopePerMs = s.burnRateHr / 3600000;
             if (resetT <= maxT) {
-              const preResetVal = Math.max(0, s.liveVal - projSlopePerMs * (resetT - nowT));
               const xR = toX(resetT).toFixed(1);
-              const yPre = toY(preResetVal).toFixed(1);
+              const yHold = endPt.y.toFixed(1);
               const y100 = toY(100).toFixed(1);
               const xEnd = toX(maxT).toFixed(1);
-              groupInner += '<path d="M ' + endPt.x.toFixed(1) + ' ' + endPt.y.toFixed(1) +
-                ' L ' + xR + ' ' + yPre +
+              groupInner += '<path d="M ' + endPt.x.toFixed(1) + ' ' + yHold +
+                ' L ' + xR + ' ' + yHold +
                 ' L ' + xR + ' ' + y100 +
-                ' L ' + xEnd + ' ' + y100 + '" fill="none" stroke="' + s.stroke + '" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.72" />';
-              groupInner += '<circle cx="' + xR + '" cy="' + y100 + '" r="3" fill="#09090b" stroke="' + s.stroke + '" stroke-width="1.5" />';
-              forecastEval = (t) => {
-                if (t < resetT) return Math.max(0, s.liveVal - projSlopePerMs * (t - nowT));
-                return 100;
-              };
+                ' L ' + xEnd + ' ' + y100 + '" fill="none" stroke="' + s.stroke + '" stroke-width="1.45" stroke-dasharray="3 3" stroke-opacity="0.72" stroke-linejoin="round" />';
+              forecastEval = (t) => (t < resetT ? s.liveVal : 100);
             } else {
-              const edgeVal = Math.max(0, s.liveVal - projSlopePerMs * (maxT - nowT));
-              groupInner += '<line x1="' + endPt.x.toFixed(1) + '" y1="' + endPt.y.toFixed(1) + '" x2="' + toX(maxT).toFixed(1) + '" y2="' + toY(edgeVal).toFixed(1) + '" stroke="' + s.stroke + '" stroke-width="1.5" stroke-dasharray="3 3" stroke-opacity="0.65" />';
-              forecastEval = (t) => Math.max(0, s.liveVal - projSlopePerMs * (t - nowT));
+              const yHold = endPt.y.toFixed(1);
+              groupInner += '<line x1="' + endPt.x.toFixed(1) + '" y1="' + yHold + '" x2="' + toX(maxT).toFixed(1) + '" y2="' + yHold + '" stroke="' + s.stroke + '" stroke-width="1.45" stroke-dasharray="3 3" stroke-opacity="0.65" />';
+              forecastEval = () => s.liveVal;
             }
           }
 
@@ -4696,7 +4775,10 @@ export function handleDashboardHtml(url?: URL): Response {
       else if (chartMode === 'capacity') {
         const evalCurves = [];
         activeMetas.forEach(s => {
-          const synth = synthesizeTelemetryNodes(s.allValid, minT, nowT, nowT, s.liveVal, false);
+          const synth = synthesizeTelemetryNodes(s.allValid, minT, nowT, nowT, s.liveVal, false, {
+            resetAtMs: s.resetAtMs,
+            windowMs: s.windowMs
+          });
           if (synth.nodes.length === 0) return;
           const dummySpline = buildMonotoneSpline(synth.nodes, toX, (v) => v, 0, 100);
           if (!dummySpline) return;

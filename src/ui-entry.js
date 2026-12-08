@@ -125,7 +125,26 @@ function formatAgo(ts) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-function synthesizeSideNodes(rawPts, minT, nowT, liveVal) {
+function getSideBucketResetMs(m, metric) {
+  const sel = (Array.isArray(m?.accounts) && m.accounts[0]) || null;
+  const groups = sel?.groups?.length ? sel.groups : m?.groups || [];
+  const wantId = metric === 'gw' ? 'gemini-weekly' : 'gemini-5h';
+  const wantWin = metric === 'gw' ? 'weekly' : '5h';
+  for (const g of groups) {
+    const gName = String(g.name || '').toLowerCase();
+    for (const b of g.buckets || []) {
+      if (b.id === wantId || (gName.includes('gemini') && b.window === wantWin)) {
+        const ms = Date.parse(b.reset_time || '');
+        if (!Number.isNaN(ms) && ms > 86400000) return ms;
+      }
+    }
+  }
+  return 0;
+}
+
+function synthesizeSideNodes(rawPts, minT, nowT, liveVal, opts = {}) {
+  const windowMs = opts.windowMs || 5 * 3600 * 1000;
+  const resetAtMs = opts.resetAtMs || 0;
   if (!rawPts || rawPts.length === 0) {
     if (liveVal !== null && liveVal !== undefined) {
       return [
@@ -143,7 +162,19 @@ function synthesizeSideNodes(rawPts, minT, nowT, liveVal) {
     const dt = B.t - A.t;
     if (dt <= 0) continue;
     const dv = B.val - A.val;
-    if (dv >= 2.5) {
+    if (dt > windowMs && A.val < 99.5) {
+      const estResetT = A.t + windowMs;
+      full.push({ t: Math.max(A.t + 1, estResetT - 500), val: A.val });
+      full.push({ t: estResetT, val: 100, isReset: true });
+      if (B.val < 99.6) {
+        const newStart =
+          resetAtMs > B.t && resetAtMs - windowMs > estResetT && resetAtMs - windowMs < B.t
+            ? resetAtMs - windowMs
+            : Math.max(estResetT + 1000, B.t - Math.min(20 * 60000, (B.t - estResetT) * 0.25));
+        full.push({ t: newStart, val: 100 });
+      }
+      full.push({ t: B.t, val: B.val });
+    } else if (dv >= 2.5) {
       full.push({ t: Math.max(A.t + 1, B.t - 500), val: A.val });
       full.push({ t: B.t, val: B.val, isReset: true });
     } else if (dt > 40 * 60 * 1000 && Math.abs(dv) > 0.35) {
@@ -156,8 +187,17 @@ function synthesizeSideNodes(rawPts, minT, nowT, liveVal) {
   const last = full[full.length - 1];
   if (liveVal !== null && liveVal !== undefined && nowT > last.t + 3000) {
     if (liveVal - last.val >= 2.5) {
-      full.push({ t: Math.max(last.t + 1, nowT - 500), val: last.val });
-      full.push({ t: nowT, val: liveVal, isReset: true });
+      const actualResetT =
+        resetAtMs > last.t && resetAtMs <= nowT ? resetAtMs : Math.min(nowT, last.t + windowMs);
+      full.push({ t: Math.max(last.t + 1, actualResetT - 500), val: last.val });
+      full.push({ t: actualResetT, val: liveVal, isReset: true });
+      if (nowT > actualResetT + 1000) full.push({ t: nowT, val: liveVal });
+    } else if (nowT - last.t > windowMs && last.val < 99.5 && liveVal >= 99.5) {
+      const actualResetT =
+        resetAtMs > last.t && resetAtMs <= nowT ? resetAtMs : Math.min(nowT, last.t + windowMs);
+      full.push({ t: Math.max(last.t + 1, actualResetT - 500), val: last.val });
+      full.push({ t: actualResetT, val: 100, isReset: true });
+      if (nowT > actualResetT + 1000) full.push({ t: nowT, val: liveVal });
     } else if (nowT - last.t > 25 * 60 * 1000 && Math.abs(liveVal - last.val) > 0.35) {
       full.push({ t: Math.max(last.t + 1000, nowT - 8 * 60 * 1000), val: last.val });
       full.push({ t: nowT, val: liveVal });
@@ -276,12 +316,16 @@ function renderSparkline(m, elapsedSec) {
   if (!m?.hasSynced) return '';
   const nowT = Date.now();
   const raw = (m.history || [])
-    .filter((p) => p.t >= nowT - 86400000 && p.g5 !== null && p.g5 !== undefined)
+    .filter((p) => p.g5 !== null && p.g5 !== undefined)
     .map((p) => ({ t: p.t, val: Number(p.g5) }));
+  const inWinRaw = raw.filter((p) => p.t >= nowT - 86400000);
   const live = getSideLivePct(m, 'g5', elapsedSec);
   if (raw.length === 0 && live === null) return '';
-  const minT = raw.length > 0 ? Math.min(raw[0].t, nowT - 15 * 60000) : nowT - 3600000;
-  const nodes = synthesizeSideNodes(raw, minT, nowT, live);
+  const minT = inWinRaw.length > 0 ? Math.min(inWinRaw[0].t, nowT - 15 * 60000) : nowT - 86400000;
+  const nodes = synthesizeSideNodes(raw, minT, nowT, live, {
+    resetAtMs: getSideBucketResetMs(m, 'g5'),
+    windowMs: 5 * 3600 * 1000,
+  });
   if (nodes.length < 2) return '';
   const W = 74, H = 19, pad = 2;
   const toX = (t) => pad + ((t - minT) / Math.max(1, nowT - minT)) * (W - pad * 2);
@@ -319,15 +363,28 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
   const metricKey = sideChartMode === 'gw' ? 'gw' : 'g5';
   let firstT = Infinity;
 
+  const metricWinMs = metricKey === 'gw' ? 7 * 86400 * 1000 : 5 * 3600 * 1000;
   const metas = synced.map((m, i) => {
     const stroke = SIDE_PALETTE[i % SIDE_PALETTE.length];
-    const pts = (m.history || [])
-      .filter((p) => p.t >= winFloor && p[metricKey] !== null && p[metricKey] !== undefined)
+    const allPts = (m.history || [])
+      .filter((p) => p[metricKey] !== null && p[metricKey] !== undefined)
       .map((p) => ({ t: p.t, val: Number(p[metricKey]) }))
       .sort((a, b) => a.t - b.t);
+    const pts = allPts.filter((p) => p.t >= winFloor);
     if (pts.length > 0 && pts[0].t < firstT) firstT = pts[0].t;
     const liveVal = getSideLivePct(m, metricKey, elapsedSec);
-    return { id: m.id, name: m.displayName, stroke, pts, liveVal, muted: sideMutedIds.has(m.id) };
+    const resetAtMs = getSideBucketResetMs(m, metricKey);
+    return {
+      id: m.id,
+      name: m.displayName,
+      stroke,
+      allPts,
+      pts,
+      liveVal,
+      resetAtMs,
+      windowMs: metricWinMs,
+      muted: sideMutedIds.has(m.id),
+    };
   });
 
   const minT = Number.isFinite(firstT)
@@ -519,17 +576,27 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
     const ty = toY(15).toFixed(1);
     grid += `<line x1="${padL}" y1="${ty}" x2="${W - padR}" y2="${ty}" stroke="rgba(239,68,68,0.34)" stroke-width="1" stroke-dasharray="3 2" />`;
 
+    const showSideFill = activeMetas.length <= 2;
     activeMetas.forEach((s, idx) => {
-      const nodes = synthesizeSideNodes(s.pts, minT, nowT, s.liveVal);
+      const nodes = synthesizeSideNodes(s.allPts, minT, nowT, s.liveVal, {
+        resetAtMs: s.resetAtMs,
+        windowMs: s.windowMs,
+      });
       if (nodes.length === 0) return;
       const sp = buildSideMonotoneSpline(nodes, toX, toY, 100);
       if (!sp) return;
-      const gid = `sideMainGrad_${idx}`;
-      defs += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.stroke}" stop-opacity="0.20"/><stop offset="100%" stop-color="${s.stroke}" stop-opacity="0"/></linearGradient>`;
-      if (sp.pts.length > 1 && sp.areaD) body += `<path d="${sp.areaD}" fill="url(#${gid})" />`;
+      if (showSideFill && sp.pts.length > 1 && sp.areaD) {
+        const gid = `sideMainGrad_${idx}`;
+        defs += `<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${s.stroke}" stop-opacity="0.14"/><stop offset="100%" stop-color="${s.stroke}" stop-opacity="0"/></linearGradient>`;
+        body += `<path d="${sp.areaD}" fill="url(#${gid})" />`;
+      }
       body += `<path d="${sp.lineD}" fill="none" stroke="${s.stroke}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />`;
+      const startPt = sp.pts[0];
+      if (startPt && startPt.t > minT + span * 0.05) {
+        body += `<circle cx="${startPt.x.toFixed(1)}" cy="${startPt.y.toFixed(1)}" r="1.9" fill="#09090b" stroke="${s.stroke}" stroke-width="1.3" />`;
+      }
       const endPt = sp.pts[sp.pts.length - 1];
-      body += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="2.3" fill="${s.stroke}" />`;
+      body += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="2.2" fill="${s.stroke}" stroke="#09090b" stroke-width="1" />`;
       evalSeries.push({ name: s.name, stroke: s.stroke, unit: '%', toY, evalAt: sp.evalAt });
     });
   }
