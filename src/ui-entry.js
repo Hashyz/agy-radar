@@ -220,6 +220,57 @@ function synthesizeSideNodes(rawPts, minT, nowT, liveVal, opts = {}) {
   return clipped;
 }
 
+function extractSideBurnSessions(seqNodes) {
+  if (!seqNodes || seqNodes.length < 2) return [];
+  const list = [];
+  let cur = null;
+  function flush() {
+    if (cur && cur.peakVal - cur.floorVal >= 1.2) {
+      const endEff = cur.endT - cur.floorT > 8 * 60000 ? cur.floorT : cur.endT;
+      list.push({
+        startT: cur.startT,
+        endT: Math.max(cur.startT + 30000, endEff),
+        floorT: cur.floorT,
+        peakVal: cur.peakVal,
+        floorVal: cur.floorVal,
+        dropVal: cur.peakVal - cur.floorVal,
+        durMs: Math.max(60000, endEff - cur.startT),
+      });
+    }
+    cur = null;
+  }
+  for (let i = 0; i < seqNodes.length - 1; i++) {
+    const A = seqNodes[i];
+    const B = seqNodes[i + 1];
+    const dt = B.t - A.t;
+    if (dt <= 0) continue;
+    const dv = B.val - A.val;
+    if (B.isReset || dv >= 2.0 || (dt > 40 * 60000 && Math.abs(dv) < 0.25)) {
+      flush();
+      continue;
+    }
+    if (dv < -0.05) {
+      if (!cur) cur = { startT: A.t, endT: B.t, floorT: B.t, peakVal: A.val, floorVal: B.val };
+      else {
+        cur.endT = B.t;
+        if (A.val > cur.peakVal) cur.peakVal = A.val;
+        if (B.val <= cur.floorVal) {
+          cur.floorVal = B.val;
+          cur.floorT = B.t;
+        }
+      }
+    } else if (cur) {
+      cur.endT = B.t;
+      if (B.val <= cur.floorVal) {
+        cur.floorVal = B.val;
+        cur.floorT = B.t;
+      }
+    }
+  }
+  flush();
+  return list;
+}
+
 function buildSideMonotoneSpline(nodes, toX, toY, maxVal = 100) {
   if (!nodes || nodes.length === 0) return null;
   const pts = nodes.map((n) => {
@@ -604,6 +655,7 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
       }
 
       let preSyncEval = null;
+      let preSyncMinT = sp.pts[0].t;
       const firstRaw = s.allPts[0] || null;
       const startPt = sp.pts[0];
       const winStartT = s.resetAtMs > nowT && s.windowMs > 0 ? s.resetAtMs - s.windowMs : 0;
@@ -624,6 +676,7 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
         const xA0 = toX(aT0).toFixed(1);
         const yA0 = toY(aV0).toFixed(1);
         body += `<line x1="${xA0}" y1="${yA0}" x2="${startPt.x.toFixed(1)}" y2="${startPt.y.toFixed(1)}" stroke="${s.stroke}" stroke-width="1.25" stroke-dasharray="2.5 2.5" stroke-opacity="0.52" />`;
+        preSyncMinT = aT0;
         preSyncEval = (t) => {
           const r = (t - winStartT) / Math.max(1, firstRaw.t - winStartT);
           return Math.max(0, Math.min(100, 100 + (firstRaw.val - 100) * Math.max(0, Math.min(1, r))));
@@ -637,11 +690,19 @@ function renderSideTelemetryCard(visibleMembers, elapsedSec) {
       const endPt = sp.pts[sp.pts.length - 1];
       body += `<circle cx="${endPt.x.toFixed(1)}" cy="${endPt.y.toFixed(1)}" r="2.2" fill="${s.stroke}" stroke="#09090b" stroke-width="1" />`;
       const evList = sideEvByAcct[s.name] || [];
+      const sideSeq = [];
+      if (preSyncEval && preSyncMinT < sp.pts[0].t - 1000) {
+        sideSeq.push({ t: preSyncMinT, val: preSyncEval(preSyncMinT), isReset: false });
+      }
+      sp.pts.forEach((pt) => sideSeq.push(pt));
+      const burnSessions = extractSideBurnSessions(sideSeq);
+
       evalSeries.push({
         name: s.name,
         stroke: s.stroke,
         unit: '%',
         toY,
+        burnSessions,
         evalAt: (t) => (preSyncEval && t < sp.pts[0].t ? preSyncEval(t) : sp.evalAt(t)),
         whoAt: (t) => {
           if (preSyncEval && t < sp.pts[0].t - 15000) return 'Pre';
@@ -1650,14 +1711,25 @@ function bindEvents() {
       if (!activeSidePlot || activeSidePlot.series.length === 0) return;
       const rect = spSvg.getBoundingClientRect();
       const rawX = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * activeSidePlot.W;
+      const rawY = ((ev.clientY - rect.top) / Math.max(1, rect.height)) * activeSidePlot.H;
       const cx = Math.max(activeSidePlot.padL, Math.min(activeSidePlot.W - activeSidePlot.padR, rawX));
       const hoverT = activeSidePlot.minT + ((cx - activeSidePlot.padL) / activeSidePlot.plotW) * activeSidePlot.span;
       let ov = `<line x1="${cx.toFixed(1)}" y1="${activeSidePlot.padT}" x2="${cx.toFixed(1)}" y2="${activeSidePlot.padT + activeSidePlot.plotH}" stroke="#71717a" stroke-width="1" stroke-dasharray="2 2" />`;
       const parts = [];
+      let sideGapCands = [];
       activeSidePlot.series.forEach((s) => {
         const v = s.evalAt(hoverT);
+        const cy = s.toY(v);
         if (sideChartMode !== 'vel') {
-          ov += `<circle cx="${cx.toFixed(1)}" cy="${s.toY(v).toFixed(1)}" r="3" fill="#09090b" stroke="${s.stroke}" stroke-width="1.6" />`;
+          ov += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#09090b" stroke="${s.stroke}" stroke-width="1.6" />`;
+        }
+        if ((sideChartMode === 'g5' || sideChartMode === 'gw') && Array.isArray(s.burnSessions)) {
+          const padMs = Math.max(120000, activeSidePlot.span * 0.015);
+          s.burnSessions.forEach((bs) => {
+            if (hoverT >= bs.startT - padMs && hoverT <= bs.endT + padMs) {
+              sideGapCands.push({ s, bs, yDist: Math.abs(cy - rawY) });
+            }
+          });
         }
         let opNote = '';
         if (typeof s.whoAt === 'function') {
@@ -1671,10 +1743,30 @@ function bindEvents() {
           `<span style="display:inline-flex;align-items:center;gap:3.5px;"><span style="width:5px;height:5px;border-radius:50%;background:${s.stroke};"></span>${opNote}<b style="color:var(--fg);">${v.toFixed(1)}${s.unit}</b></span>`
         );
       });
+
+      let gapBadgeHtml = '';
+      if (sideGapCands.length > 0) {
+        sideGapCands.sort((a, b) => a.yDist - b.yDist || b.bs.dropVal - a.bs.dropVal);
+        const win = sideGapCands[0];
+        const sToX = (t) => activeSidePlot.padL + ((t - activeSidePlot.minT) / activeSidePlot.span) * activeSidePlot.plotW;
+        const xS = Math.max(activeSidePlot.padL, sToX(win.bs.startT));
+        const xE = Math.min(activeSidePlot.W - activeSidePlot.padR, sToX(win.bs.endT));
+        const yP = win.s.toY(win.bs.peakVal);
+        const yF = win.s.toY(win.bs.floorVal);
+        const xB = xE > activeSidePlot.W - activeSidePlot.padR - 14 ? Math.max(activeSidePlot.padL + 3, xS - 3) : Math.min(activeSidePlot.W - activeSidePlot.padR - 3, xE + 3);
+        ov =
+          `<rect x="${xS.toFixed(1)}" y="${yP.toFixed(1)}" width="${Math.max(2, xE - xS).toFixed(1)}" height="${Math.max(2, yF - yP).toFixed(1)}" rx="1.5" fill="${win.s.stroke}" fill-opacity="0.075" />` +
+          `<line x1="${xB.toFixed(1)}" y1="${yP.toFixed(1)}" x2="${xB.toFixed(1)}" y2="${yF.toFixed(1)}" stroke="${win.s.stroke}" stroke-width="1.2" />` +
+          `<line x1="${(xB - 2.5).toFixed(1)}" y1="${yP.toFixed(1)}" x2="${(xB + 2.5).toFixed(1)}" y2="${yP.toFixed(1)}" stroke="${win.s.stroke}" stroke-width="1.2" />` +
+          `<line x1="${(xB - 2.5).toFixed(1)}" y1="${yF.toFixed(1)}" x2="${(xB + 2.5).toFixed(1)}" y2="${yF.toFixed(1)}" stroke="${win.s.stroke}" stroke-width="1.2" />` +
+          ov;
+        gapBadgeHtml = `<span style="color:${win.s.stroke};font-weight:600;">\u2195 -${win.bs.dropVal.toFixed(1)}% (${formatShortDur(Math.round(win.bs.durMs / 1000))})</span>`;
+      }
+
       spScrub.innerHTML = ov;
       spScrub.style.display = 'block';
       const tStr = new Date(hoverT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      spReadout.innerHTML = `<span>${escapeHtml(tStr)}</span><span style="display:inline-flex;gap:8px;">${parts.join('')}</span>`;
+      spReadout.innerHTML = `<span>${escapeHtml(tStr)}${gapBadgeHtml ? ` · ${gapBadgeHtml}` : ''}</span><span style="display:inline-flex;gap:8px;">${parts.join('')}</span>`;
     };
     spSvg.onpointerleave = () => {
       spScrub.style.display = 'none';

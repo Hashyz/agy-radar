@@ -1430,6 +1430,109 @@ export function handleDashboardHtml(url?: URL): Response {
       font-size: 10px;
       color: var(--fg-subtle);
     }
+    .tt-session-box {
+      margin-top: 4px;
+      margin-bottom: 3px;
+      padding: 4px 7px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.035);
+      border-left: 2px solid var(--green);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-muted);
+      line-height: 1.4;
+    }
+    .tt-session-box b {
+      color: var(--fg);
+      font-weight: 600;
+    }
+
+    /* Floating Range Measure Card (Live Drag HUD + Pinned Interval Inspector) */
+    .range-measure-card {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      background: rgba(14, 14, 18, 0.96);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      border-radius: 7px;
+      padding: 9px 12px;
+      font-size: 11px;
+      display: none;
+      z-index: 24;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.78);
+      min-width: 238px;
+      max-width: 340px;
+      pointer-events: none;
+    }
+    .range-measure-card.pinned {
+      pointer-events: auto;
+      border-color: rgba(16, 185, 129, 0.65);
+    }
+    .rm-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 6px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-muted);
+    }
+    .rm-dur {
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+    .rm-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .rm-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--fg-secondary);
+      border-radius: 4px;
+      height: 20px;
+      padding: 0 7px;
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .rm-btn:hover {
+      background: var(--surface-3);
+      color: var(--fg);
+      border-color: var(--fg-muted);
+    }
+    .rm-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .rm-sub {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: var(--fg-subtle);
+    }
+    .rm-foot {
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--fg-muted);
+    }
     .spark-cell {
       width: 96px;
       padding-top: 6px !important;
@@ -1940,6 +2043,7 @@ export function handleDashboardHtml(url?: URL): Response {
         <div class="chart-stage" id="chartStage">
           <div id="chartContainer"></div>
           <div class="chart-tooltip" id="chartTooltip"></div>
+          <div class="range-measure-card" id="rangeMeasureCard"></div>
         </div>
       </div>
     </div>
@@ -2090,6 +2194,7 @@ export function handleDashboardHtml(url?: URL): Response {
     let chartRangeKey = localStorage.getItem('agy_chart_range') || '24h';
     let chartForecastOn = localStorage.getItem('agy_chart_forecast') !== '0';
     let chartZoom = null;
+    let pinnedRange = null;
     const hiddenChartIds = new Set();
     let hoveredSeriesId = '';
     const dismissedRotationKeys = new Set(
@@ -3654,8 +3759,43 @@ export function handleDashboardHtml(url?: URL): Response {
       'all': 14 * 86400 * 1000
     };
 
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && pinnedRange) {
+        clearPinnedRange();
+      }
+    });
+
+    function clearPinnedRange() {
+      if (!pinnedRange) return;
+      pinnedRange = null;
+      const rmEl = document.getElementById('rangeMeasureCard');
+      if (rmEl) {
+        rmEl.style.display = 'none';
+        rmEl.classList.remove('pinned');
+      }
+      const pOv = document.getElementById('pinnedRangeOverlay');
+      if (pOv) {
+        pOv.innerHTML = '';
+        pOv.style.display = 'none';
+      }
+    }
+
+    function zoomToPinnedRange(ev) {
+      if (ev) ev.stopPropagation();
+      if (!pinnedRange) return;
+      const t1 = pinnedRange.minT;
+      const t2 = pinnedRange.maxT;
+      pinnedRange = null;
+      if (t2 - t1 >= 60000) {
+        chartZoom = { minT: t1, maxT: t2 };
+        if (viewMode === 'analysis') renderDashboard();
+        renderChart();
+      }
+    }
+
     function setChartMode(mode) {
       chartMode = mode;
+      pinnedRange = null;
       localStorage.setItem('agy_chart_mode', mode);
       if (mode !== 'headroom' && mode !== 'users' && chartMetric === 'cr') {
         chartMetric = 'g5';
@@ -3666,6 +3806,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
     function setChartMetric(metric) {
       chartMetric = metric;
+      pinnedRange = null;
       localStorage.setItem('agy_chart_metric', metric);
       if (viewMode === 'analysis') renderDashboard();
       renderChart();
@@ -3674,6 +3815,7 @@ export function handleDashboardHtml(url?: URL): Response {
     function setChartRange(rk) {
       chartRangeKey = rk;
       chartZoom = null;
+      pinnedRange = null;
       localStorage.setItem('agy_chart_range', rk);
       if (viewMode === 'analysis') renderDashboard();
       renderChart();
@@ -4350,6 +4492,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
     function resetChartZoom() {
       chartZoom = null;
+      pinnedRange = null;
       if (viewMode === 'analysis') renderDashboard();
       renderChart();
     }
@@ -4734,6 +4877,94 @@ export function handleDashboardHtml(url?: URL): Response {
       return ticks;
     }
 
+    /* Extract contiguous downward burn sessions [startT -> endT, peakVal -> floorVal] for hover gap brackets */
+    function extractContiguousBurnSessions(seqNodes, acctEvList, isCredits, firstSyncedT, preSyncTag) {
+      if (!seqNodes || seqNodes.length < 2) return [];
+      const minDrop = isCredits ? 5 : 1.2;
+      const sessions = [];
+      let cur = null;
+
+      function finalizeCur() {
+        if (!cur) return;
+        const dropVal = cur.peakVal - cur.floorVal;
+        if (dropVal >= minDrop) {
+          const endEffT = (cur.endT - cur.floorT > 8 * 60000) ? cur.floorT : cur.endT;
+          let turns = 0;
+          let gwBurn = 0;
+          const opCounts = {};
+          const modCounts = {};
+          for (let k = 0; k < acctEvList.length; k++) {
+            const ev = acctEvList[k];
+            if (ev.t >= cur.startT - 90000 && ev.t <= endEffT + 90000) {
+              turns += 1;
+              gwBurn += ev.gw || 0;
+              if (ev.op) opCounts[ev.op] = (opCounts[ev.op] || 0) + (ev.primary || 1);
+              if (ev.mod) modCounts[ev.mod] = (modCounts[ev.mod] || 0) + (ev.primary || 1);
+            }
+          }
+          const topOpEntry = Object.entries(opCounts).sort((a, b) => b[1] - a[1])[0];
+          const topModEntry = Object.entries(modCounts).sort((a, b) => b[1] - a[1])[0];
+          const isPurePreSync = firstSyncedT && endEffT <= firstSyncedT + 2000;
+          sessions.push({
+            startT: cur.startT,
+            endT: Math.max(cur.startT + 30000, endEffT),
+            floorT: cur.floorT,
+            peakVal: cur.peakVal,
+            floorVal: cur.floorVal,
+            dropVal,
+            durMs: Math.max(60000, endEffT - cur.startT),
+            turns,
+            gwBurn,
+            op: topOpEntry ? topOpEntry[0] : (isPurePreSync ? (preSyncTag || 'Pre-sync') : ''),
+            mod: topModEntry ? shortModelBadge(topModEntry[0]) : ''
+          });
+        }
+        cur = null;
+      }
+
+      for (let i = 0; i < seqNodes.length - 1; i++) {
+        const A = seqNodes[i];
+        const B = seqNodes[i + 1];
+        const dt = B.t - A.t;
+        if (dt <= 0) continue;
+        const dv = B.val - A.val;
+        const isResetJump = Boolean(B.isReset) || (!isCredits && dv >= 2.0);
+        const isLongFlatIdle = dt > 40 * 60000 && Math.abs(dv) < 0.25;
+
+        if (isResetJump || isLongFlatIdle) {
+          finalizeCur();
+          continue;
+        }
+
+        if (dv < -0.05) {
+          if (!cur) {
+            cur = {
+              startT: A.t,
+              endT: B.t,
+              floorT: B.t,
+              peakVal: A.val,
+              floorVal: B.val
+            };
+          } else {
+            cur.endT = B.t;
+            if (A.val > cur.peakVal) cur.peakVal = A.val;
+            if (B.val <= cur.floorVal) {
+              cur.floorVal = B.val;
+              cur.floorT = B.t;
+            }
+          }
+        } else if (cur) {
+          cur.endT = B.t;
+          if (B.val <= cur.floorVal) {
+            cur.floorVal = B.val;
+            cur.floorT = B.t;
+          }
+        }
+      }
+      finalizeCur();
+      return sessions;
+    }
+
     function computeRecentHourlyBurn(rawPts, nowT) {
       if (!rawPts || rawPts.length < 2) return 0;
       const cutoff = nowT - 6 * 3600 * 1000;
@@ -5071,6 +5302,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
         const hideMultiFillsByDefault = activeMetas.length >= 3;
         const otForHover = (roomData && roomData.operatorTelemetry) || { operators: [], accounts: [], models: [], events: [] };
+        const tMetricIdx = METRIC_TUPLE_IDX[chartMetric] || 4;
         const evByAcctName = {};
         (otForHover.events || []).forEach(ev => {
           const aName = (otForHover.accounts || [])[ev[2]];
@@ -5078,7 +5310,14 @@ export function handleDashboardHtml(url?: URL): Response {
           if (!aName || modName === 'Pre-sync (Tagged)') return;
           const opName = (otForHover.operators || [])[ev[1]] || '';
           if (!evByAcctName[aName]) evByAcctName[aName] = [];
-          evByAcctName[aName].push({ t: ev[0], op: opName, mod: modName });
+          evByAcctName[aName].push({
+            t: ev[0],
+            op: opName,
+            mod: modName,
+            primary: Number(ev[tMetricIdx] || 0),
+            g5: Number(ev[4] || 0),
+            gw: Number(ev[5] || 0)
+          });
         });
 
         activeMetas.forEach((s, sIdx) => {
@@ -5172,6 +5411,21 @@ export function handleDashboardHtml(url?: URL): Response {
           contentSvg += '<g data-series-id="' + escapeHtml(s.id) + '" style="transition:opacity 0.15s;">' + groupInner + '</g>';
 
           const acctEvList = evByAcctName[s.name] || [];
+          const sessionNodeSeq = [];
+          if (preSyncAnchorEval && preSyncMinT < sp.pts[0].t - 1000) {
+            sessionNodeSeq.push({ t: preSyncMinT, val: preSyncAnchorEval(preSyncMinT), isReset: false });
+          }
+          sp.pts.forEach(pt => {
+            if (pt.t <= nowT + 1500) sessionNodeSeq.push(pt);
+          });
+          const burnSessions = extractContiguousBurnSessions(
+            sessionNodeSeq,
+            acctEvList,
+            isCredits,
+            firstRawPt ? firstRawPt.t : sp.pts[0].t,
+            (s.m && s.m.preSyncCook) || ''
+          );
+
           activeChartSeries.push({
             id: s.id,
             name: s.name,
@@ -5182,6 +5436,9 @@ export function handleDashboardHtml(url?: URL): Response {
             firstSyncedT: firstRawPt ? firstRawPt.t : sp.pts[0].t,
             minBoundT: preSyncMinT,
             maxBoundT: forecastEval ? maxT : sp.pts[sp.pts.length - 1].t,
+            sessionNodeSeq,
+            burnSessions,
+            acctEvList,
             evalAt: (t) => {
               if (t > nowT && forecastEval) return forecastEval(t);
               if (preSyncAnchorEval && t < sp.pts[0].t) return preSyncAnchorEval(t);
@@ -5213,9 +5470,9 @@ export function handleDashboardHtml(url?: URL): Response {
           : '';
         if (subEl) {
           subEl.textContent = chartZoom
-            ? ('Custom zoom (' + formatSpanHuman(maxT - minT) + ') · Double-click plot or click Reset Zoom to restore')
-            : ((autoFitted ? ('Auto-fitted to ' + formatSpanHuman(histSpanMs) + ' recorded span') : ('Showing ' + formatSpanHuman(histSpanMs) + ' window')) +
-               ' · ' + totalSnapCount + ' snapshots · Drag to zoom');
+            ? ('Custom zoom (' + formatSpanHuman(maxT - minT) + ') · Drag to measure burn · Double-click or Reset Zoom to restore')
+            : ((autoFitted ? ('Auto-fitted to ' + formatSpanHuman(histSpanMs) + ' span') : ('Showing ' + formatSpanHuman(histSpanMs) + ' window')) +
+               ' · Hover drop for gap · Drag to measure interval (Shift+Drag to zoom)');
         }
         if (kpiEl) kpiEl.textContent = avgStr;
       }
@@ -5543,6 +5800,7 @@ export function handleDashboardHtml(url?: URL): Response {
           gridSvg +
           contentSvg +
           '<rect id="brushRect" x="0" y="' + padT + '" width="0" height="' + plotH + '" fill="rgba(56, 189, 248, 0.12)" stroke="rgba(56, 189, 248, 0.55)" stroke-width="1" style="display:none;" />' +
+          '<g id="pinnedRangeOverlay" style="display:none; pointer-events:none;"></g>' +
           '<g id="scrubOverlay" style="display:none; pointer-events:none;"></g>' +
         '</svg>';
 
@@ -5550,10 +5808,13 @@ export function handleDashboardHtml(url?: URL): Response {
 
       const svgEl = document.getElementById('telemetrySvg');
       const overlay = document.getElementById('scrubOverlay');
+      const pinnedOverlay = document.getElementById('pinnedRangeOverlay');
+      const rmCard = document.getElementById('rangeMeasureCard');
       const brushEl = document.getElementById('brushRect');
       const stage = document.getElementById('chartStage');
 
       let dragStartSvgX = null;
+      let dragShiftZoom = false;
       let isDraggingBrush = false;
 
       function clientToSvgX(clientX) {
@@ -5562,17 +5823,240 @@ export function handleDashboardHtml(url?: URL): Response {
         return Math.max(activeChartGeom.padL, Math.min(activeChartGeom.W - activeChartGeom.padR, raw));
       }
 
+      function clientToSvgY(clientY) {
+        const rect = svgEl.getBoundingClientRect();
+        const raw = ((clientY - rect.top) / Math.max(1, rect.height)) * activeChartGeom.H;
+        return Math.max(activeChartGeom.padT, Math.min(activeChartGeom.H - activeChartGeom.padB, raw));
+      }
+
       function svgXToTime(sx) {
         return activeChartGeom.minT + ((sx - activeChartGeom.padL) / activeChartGeom.plotW) * activeChartGeom.domainSpan;
       }
 
+      /* Compute & render interval [t1 -> t2] burn delta overlay + floating Range Measure Card */
+      function renderIntervalMeasurement(t1Raw, t2Raw, isPinned) {
+        const t1 = Math.max(activeChartGeom.minT, Math.min(t1Raw, t2Raw));
+        const t2 = Math.min(activeChartGeom.maxT, Math.max(t1Raw, t2Raw));
+        if (t2 - t1 < 15000) return;
+
+        const x1 = activeChartGeom.padL + ((t1 - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW;
+        const x2 = activeChartGeom.padL + ((t2 - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW;
+        const spanW = Math.max(2, x2 - x1);
+        const durSec = Math.max(1, Math.round((t2 - t1) / 1000));
+        const durHrs = Math.max(0.01, (t2 - t1) / 3600000);
+        const durLabel = formatShortDur(durSec);
+
+        let ov =
+          '<rect x="' + x1.toFixed(1) + '" y="' + activeChartGeom.padT + '" width="' + spanW.toFixed(1) + '" height="' + activeChartGeom.plotH + '" fill="rgba(16, 185, 129, 0.065)" />' +
+          '<line x1="' + x1.toFixed(1) + '" y1="' + activeChartGeom.padT + '" x2="' + x1.toFixed(1) + '" y2="' + (activeChartGeom.padT + activeChartGeom.plotH) + '" stroke="#10b981" stroke-opacity="0.72" stroke-width="1.2" stroke-dasharray="3 2" />' +
+          '<line x1="' + x2.toFixed(1) + '" y1="' + activeChartGeom.padT + '" x2="' + x2.toFixed(1) + '" y2="' + (activeChartGeom.padT + activeChartGeom.plotH) + '" stroke="#10b981" stroke-opacity="0.72" stroke-width="1.2" stroke-dasharray="3 2" />';
+
+        const itemRows = [];
+        let squadTotalBurned = 0;
+        let squadTotalGw = 0;
+        let squadTotalTurns = 0;
+
+        activeChartSeries.forEach((ser) => {
+          if (ser.isTotal) return;
+          if (t2 < ser.minBoundT || t1 > ser.maxBoundT) return;
+          const cT1 = Math.max(t1, ser.minBoundT);
+          const cT2 = Math.min(t2, ser.maxBoundT);
+          if (cT2 <= cT1) return;
+
+          const v1 = ser.evalAt(cT1);
+          const v2 = ser.evalAt(cT2);
+          if (!Number.isFinite(v1) || !Number.isFinite(v2)) return;
+
+          let burned = 0;
+          let gwBurn = 0;
+          let turns = 0;
+          const opsSet = new Set();
+
+          if (chartMode === 'headroom') {
+            // Sum downward curve segments inside [cT1, cT2] so resets inside the drag span never cancel out real burn!
+            const seq = ser.sessionNodeSeq || [];
+            if (seq.length >= 2 && cT1 < activeChartGeom.nowT) {
+              const histT2 = Math.min(cT2, activeChartGeom.nowT);
+              const subPts = [{ t: cT1, val: ser.evalAt(cT1), isReset: false }];
+              for (let k = 0; k < seq.length; k++) {
+                if (seq[k].t > cT1 + 500 && seq[k].t < histT2 - 500) subPts.push(seq[k]);
+              }
+              subPts.push({ t: histT2, val: ser.evalAt(histT2), isReset: false });
+              for (let k = 1; k < subPts.length; k++) {
+                const diff = subPts[k - 1].val - subPts[k].val;
+                if (!subPts[k].isReset && diff > 0.02) burned += diff;
+              }
+            }
+            const evs = ser.acctEvList || [];
+            for (let k = 0; k < evs.length; k++) {
+              if (evs[k].t >= cT1 - 30000 && evs[k].t <= cT2 + 30000) {
+                turns += 1;
+                gwBurn += evs[k].gw || 0;
+                if (evs[k].op) opsSet.add(evs[k].op);
+              }
+            }
+            if (opsSet.size === 0 && ser.firstSyncedT && cT1 < ser.firstSyncedT - 5000 && burned > 0.2) {
+              opsSet.add('Pre-sync');
+            }
+          } else if (chartMode === 'users') {
+            burned = Math.max(0, v2 - v1);
+          } else if (chartMode === 'velocity') {
+            // Integrate hourly rate across [cT1, cT2]
+            const steps = 16;
+            let acc = 0;
+            for (let k = 0; k < steps; k++) {
+              acc += ser.evalAt(cT1 + ((cT2 - cT1) * (k + 0.5)) / steps);
+            }
+            burned = (acc / steps) * ((cT2 - cT1) / 3600000);
+          } else {
+            burned = Math.max(0, v1 - v2);
+          }
+
+          const netDelta = v2 - v1;
+          if (burned >= 0.15 || Math.abs(netDelta) >= 0.35) {
+            squadTotalBurned += burned;
+            squadTotalGw += gwBurn;
+            squadTotalTurns += turns;
+
+            if (chartMode !== 'velocity') {
+              const y1 = ser.toY(v1);
+              const y2 = ser.toY(v2);
+              const sx1 = activeChartGeom.padL + ((cT1 - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW;
+              const sx2 = activeChartGeom.padL + ((cT2 - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW;
+              ov +=
+                '<line x1="' + sx1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + sx2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + ser.stroke + '" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="2 2" />' +
+                '<circle cx="' + sx1.toFixed(1) + '" cy="' + y1.toFixed(1) + '" r="3" fill="#09090b" stroke="' + ser.stroke + '" stroke-width="1.7" />' +
+                '<circle cx="' + sx2.toFixed(1) + '" cy="' + y2.toFixed(1) + '" r="3" fill="' + ser.stroke + '" stroke="#09090b" stroke-width="1.2" />';
+            }
+
+            itemRows.push({
+              ser,
+              v1,
+              v2,
+              burned,
+              netDelta,
+              rateHr: burned / durHrs,
+              gwBurn,
+              turns,
+              ops: Array.from(opsSet)
+            });
+          }
+        });
+
+        itemRows.sort((a, b) => b.burned - a.burned || Math.abs(b.netDelta) - Math.abs(a.netDelta));
+
+        // Top dimension span banner inside SVG
+        const unit = isCredits ? ' cr' : '%';
+        const totBadgeTxt = squadTotalBurned >= 0.15
+          ? ('-' + (isCredits ? Math.round(squadTotalBurned) + ' cr' : squadTotalBurned.toFixed(1) + '%') + ' · ' + durLabel)
+          : durLabel;
+        const midX = (x1 + x2) / 2;
+        const topY = activeChartGeom.padT + 11;
+        if (spanW >= 26) {
+          const pillW = Math.min(Math.max(66, totBadgeTxt.length * 6.4 + 14), activeChartGeom.plotW - 8);
+          const pillX = Math.max(activeChartGeom.padL + 2, Math.min(activeChartGeom.W - activeChartGeom.padR - pillW - 2, midX - pillW / 2));
+          ov +=
+            '<line x1="' + (x1 + 2).toFixed(1) + '" y1="' + topY + '" x2="' + (x2 - 2).toFixed(1) + '" y2="' + topY + '" stroke="#10b981" stroke-opacity="0.6" stroke-width="1" />' +
+            '<rect x="' + pillX.toFixed(1) + '" y="' + (topY - 8) + '" width="' + pillW.toFixed(1) + '" height="16" rx="4" fill="#09090b" stroke="#10b981" stroke-opacity="0.7" stroke-width="1" />' +
+            '<text x="' + (pillX + pillW / 2).toFixed(1) + '" y="' + (topY + 3.3) + '" fill="#6ee7b7" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" text-anchor="middle">' + escapeHtml(totBadgeTxt) + '</text>';
+        }
+
+        pinnedOverlay.innerHTML = ov;
+        pinnedOverlay.style.display = 'block';
+
+        const fmtClock = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+        const spanClockStr = fmtClock(t1) + ' – ' + fmtClock(t2);
+        const headRightHtml = isPinned
+          ? ('<span class="rm-actions">' +
+              '<button type="button" class="rm-btn" onclick="zoomToPinnedRange(event)">Zoom Here</button>' +
+              '<button type="button" class="rm-btn" style="padding:0 5px;" onclick="clearPinnedRange()" title="Clear (Esc)">&times;</button>' +
+            '</span>')
+          : '<span style="color:var(--fg-subtle);">Release to pin</span>';
+
+        let bodyRowsHtml = '';
+        if (itemRows.length === 0) {
+          bodyRowsHtml = '<div style="color:var(--fg-subtle);padding:3px 0;">0.0% quota burned in this interval</div>';
+        } else {
+          bodyRowsHtml = itemRows.map((it) => {
+            const bStr = isCredits
+              ? ('-' + Math.round(it.burned) + ' cr')
+              : (it.burned >= 0.1 ? ('-' + it.burned.toFixed(1) + '%') : ((it.netDelta > 0 ? '+' : '') + it.netDelta.toFixed(1) + '%'));
+            const spanVals = chartMode === 'velocity'
+              ? (it.rateHr.toFixed(1) + '%/h avg')
+              : (isCredits
+                  ? (Math.round(it.v1) + ' \u2192 ' + Math.round(it.v2) + ' cr')
+                  : (it.v1.toFixed(1) + '% \u2192 ' + it.v2.toFixed(1) + '%'));
+            const metaParts = [spanVals];
+            if (!isCredits && it.burned >= 0.3 && chartMode !== 'velocity') {
+              metaParts.push(it.rateHr.toFixed(0) + '%/h');
+            }
+            if (it.turns > 0) metaParts.push(it.turns + (it.turns === 1 ? ' turn' : ' turns'));
+            if (it.ops.length > 0) metaParts.push(it.ops.join(', '));
+
+            return '<div style="margin-top:5px;">' +
+              '<div class="rm-row">' +
+                '<span style="display:inline-flex;align-items:center;gap:6px;color:var(--fg-secondary);font-weight:500;">' +
+                  '<span style="width:6px;height:6px;border-radius:50%;background:' + it.ser.stroke + ';"></span>' +
+                  escapeHtml(it.ser.name) +
+                '</span>' +
+                '<span class="mono" style="font-weight:600;color:' + (it.burned >= 0.1 ? '#fca5a5' : 'var(--fg)') + ';">' + escapeHtml(bStr) + '</span>' +
+              '</div>' +
+              '<div class="rm-sub">' + escapeHtml(metaParts.join(' · ')) + '</div>' +
+            '</div>';
+          }).join('');
+        }
+
+        const footParts = [];
+        if (!isCredits && squadTotalGw >= 0.1) footParts.push('-' + squadTotalGw.toFixed(1) + '% wk');
+        if (squadTotalTurns > 0) footParts.push(squadTotalTurns + (squadTotalTurns === 1 ? ' turn' : ' turns'));
+        const footHtml = (itemRows.length >= 2 || footParts.length > 0)
+          ? ('<div class="rm-foot">' +
+              '<span>Interval Burn: <b style="color:var(--fg);">' + (isCredits ? ('-' + Math.round(squadTotalBurned) + ' cr') : ('-' + squadTotalBurned.toFixed(1) + '%')) + '</b></span>' +
+              '<span>' + escapeHtml(footParts.join(' · ')) + '</span>' +
+            '</div>')
+          : '';
+
+        if (rmCard) {
+          rmCard.innerHTML =
+            '<div class="rm-head">' +
+              '<span>' + escapeHtml(spanClockStr) + ' · <span class="rm-dur">' + escapeHtml(durLabel) + '</span></span>' +
+              headRightHtml +
+            '</div>' +
+            bodyRowsHtml +
+            footHtml;
+          rmCard.classList.toggle('pinned', Boolean(isPinned));
+          rmCard.style.display = 'block';
+
+          const stageRect = stage.getBoundingClientRect();
+          const svgRect = svgEl.getBoundingClientRect();
+          const scalePx = Math.max(1, svgRect.width) / activeChartGeom.W;
+          const x2Px = x2 * scalePx;
+          const x1Px = x1 * scalePx;
+          const cardW = rmCard.offsetWidth || 256;
+          let leftPx = x2Px + 12;
+          if (leftPx + cardW + 10 > stageRect.width) {
+            leftPx = Math.max(8, x1Px - cardW - 12);
+          }
+          rmCard.style.left = leftPx.toFixed(0) + 'px';
+        }
+      }
+
+      if (pinnedRange) {
+        renderIntervalMeasurement(pinnedRange.minT, pinnedRange.maxT, true);
+      } else if (rmCard) {
+        rmCard.style.display = 'none';
+        rmCard.classList.remove('pinned');
+      }
+
       svgEl.ondblclick = () => {
+        if (pinnedRange) clearPinnedRange();
         if (chartZoom) resetChartZoom();
       };
 
       svgEl.onpointerdown = (ev) => {
         if (ev.button !== 0) return;
         dragStartSvgX = clientToSvgX(ev.clientX);
+        dragShiftZoom = Boolean(ev.shiftKey);
         isDraggingBrush = false;
         svgEl.setPointerCapture(ev.pointerId);
       };
@@ -5580,20 +6064,36 @@ export function handleDashboardHtml(url?: URL): Response {
       svgEl.onpointermove = (ev) => {
         if (!activeChartGeom || activeChartSeries.length === 0) return;
         const clampedX = clientToSvgX(ev.clientX);
+        const clampedY = clientToSvgY(ev.clientY);
 
         if (dragStartSvgX !== null) {
           const dist = Math.abs(clampedX - dragStartSvgX);
-          if (dist > 7 || isDraggingBrush) {
+          if (dist > 6 || isDraggingBrush) {
             isDraggingBrush = true;
             overlay.style.display = 'none';
             tt.style.display = 'none';
-            const bx = Math.min(dragStartSvgX, clampedX);
-            const bw = Math.abs(clampedX - dragStartSvgX);
-            brushEl.setAttribute('x', bx.toFixed(1));
-            brushEl.setAttribute('width', bw.toFixed(1));
-            brushEl.style.display = 'block';
+            if (dragShiftZoom) {
+              pinnedOverlay.style.display = 'none';
+              if (rmCard) rmCard.style.display = 'none';
+              const bx = Math.min(dragStartSvgX, clampedX);
+              const bw = Math.abs(clampedX - dragStartSvgX);
+              brushEl.setAttribute('x', bx.toFixed(1));
+              brushEl.setAttribute('width', bw.toFixed(1));
+              brushEl.style.display = 'block';
+            } else {
+              brushEl.style.display = 'none';
+              const tStart = svgXToTime(dragStartSvgX);
+              const tCur = svgXToTime(clampedX);
+              renderIntervalMeasurement(tStart, tCur, false);
+            }
             return;
           }
+        }
+
+        if (pinnedRange) {
+          overlay.style.display = 'none';
+          tt.style.display = 'none';
+          return;
         }
 
         const hoverT = svgXToTime(clampedX);
@@ -5614,6 +6114,62 @@ export function handleDashboardHtml(url?: URL): Response {
           overlay.style.display = 'none';
           tt.style.display = 'none';
           return;
+        }
+
+        // Detect active Contiguous Burn Session under cursor for automatic "↕ -XX.X%" Gap Bracket
+        let activeGapMatch = null;
+        if (chartMode === 'headroom' && !isFuture) {
+          const gapPadMs = Math.max(120000, activeChartGeom.domainSpan * 0.012);
+          const candidates = [];
+          evaluated.forEach(({ ser, val, cy }) => {
+            if (hoveredSeriesId && ser.id !== hoveredSeriesId) return;
+            const bList = ser.burnSessions || [];
+            for (let k = 0; k < bList.length; k++) {
+              const sess = bList[k];
+              if (hoverT >= sess.startT - gapPadMs && hoverT <= sess.endT + gapPadMs) {
+                const yDist = Math.abs(cy - clampedY);
+                candidates.push({ ser, sess, val, cy, yDist });
+              }
+            }
+          });
+          if (candidates.length > 0) {
+            candidates.sort((a, b) => a.yDist - b.yDist || b.sess.dropVal - a.sess.dropVal);
+            activeGapMatch = candidates[0];
+          }
+        }
+
+        if (activeGapMatch) {
+          const gSer = activeGapMatch.ser;
+          const gSess = activeGapMatch.sess;
+          const xS = Math.max(activeChartGeom.padL, activeChartGeom.padL + ((gSess.startT - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW);
+          const xE = Math.min(activeChartGeom.W - activeChartGeom.padR, activeChartGeom.padL + ((gSess.endT - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW);
+          const xF = Math.min(activeChartGeom.W - activeChartGeom.padR, activeChartGeom.padL + ((gSess.floorT - activeChartGeom.minT) / activeChartGeom.domainSpan) * activeChartGeom.plotW);
+          const yP = gSer.toY(gSess.peakVal);
+          const yF = gSer.toY(gSess.floorVal);
+          const boxH = Math.max(2, yF - yP);
+          const boxW = Math.max(2, xE - xS);
+          const placeLeft = xE > activeChartGeom.W - activeChartGeom.padR - 118;
+          const xBrk = placeLeft ? Math.max(activeChartGeom.padL + 6, xS - 7) : Math.min(activeChartGeom.W - activeChartGeom.padR - 6, xE + 7);
+          const durTxt = formatShortDur(Math.round(gSess.durMs / 1000));
+          const dropTxt = (gSer.unit === ' cr' ? ('-' + Math.round(gSess.dropVal) + ' cr') : ('-' + gSess.dropVal.toFixed(1) + '%')) + ' · ' + durTxt;
+          const pillW = dropTxt.length * 5.9 + 14;
+          const yMid = (yP + yF) / 2;
+          const pillX = placeLeft
+            ? Math.max(activeChartGeom.padL + 2, xBrk - pillW - 5)
+            : Math.min(activeChartGeom.W - activeChartGeom.padR - pillW - 2, xBrk + 5);
+
+          overlaySvg =
+            '<rect x="' + xS.toFixed(1) + '" y="' + yP.toFixed(1) + '" width="' + boxW.toFixed(1) + '" height="' + boxH.toFixed(1) + '" rx="2" fill="' + gSer.stroke + '" fill-opacity="0.065" />' +
+            '<line x1="' + Math.min(xS, xBrk).toFixed(1) + '" y1="' + yP.toFixed(1) + '" x2="' + Math.max(xE, xBrk).toFixed(1) + '" y2="' + yP.toFixed(1) + '" stroke="' + gSer.stroke + '" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="2.5 2.5" />' +
+            '<line x1="' + Math.min(xS, xBrk).toFixed(1) + '" y1="' + yF.toFixed(1) + '" x2="' + Math.max(xE, xBrk).toFixed(1) + '" y2="' + yF.toFixed(1) + '" stroke="' + gSer.stroke + '" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="2.5 2.5" />' +
+            '<line x1="' + xBrk.toFixed(1) + '" y1="' + yP.toFixed(1) + '" x2="' + xBrk.toFixed(1) + '" y2="' + yF.toFixed(1) + '" stroke="' + gSer.stroke + '" stroke-width="1.35" />' +
+            '<line x1="' + (xBrk - 3.5).toFixed(1) + '" y1="' + yP.toFixed(1) + '" x2="' + (xBrk + 3.5).toFixed(1) + '" y2="' + yP.toFixed(1) + '" stroke="' + gSer.stroke + '" stroke-width="1.35" />' +
+            '<line x1="' + (xBrk - 3.5).toFixed(1) + '" y1="' + yF.toFixed(1) + '" x2="' + (xBrk + 3.5).toFixed(1) + '" y2="' + yF.toFixed(1) + '" stroke="' + gSer.stroke + '" stroke-width="1.35" />' +
+            '<circle cx="' + xS.toFixed(1) + '" cy="' + yP.toFixed(1) + '" r="2.4" fill="#09090b" stroke="' + gSer.stroke + '" stroke-width="1.4" />' +
+            '<circle cx="' + xF.toFixed(1) + '" cy="' + yF.toFixed(1) + '" r="2.4" fill="#09090b" stroke="' + gSer.stroke + '" stroke-width="1.4" />' +
+            '<rect x="' + pillX.toFixed(1) + '" y="' + (yMid - 8.5).toFixed(1) + '" width="' + pillW.toFixed(1) + '" height="17" rx="4" fill="rgba(9, 9, 11, 0.94)" stroke="' + gSer.stroke + '" stroke-opacity="0.72" stroke-width="1" />' +
+            '<text x="' + (pillX + pillW / 2).toFixed(1) + '" y="' + (yMid + 3.3).toFixed(1) + '" fill="#f4f4f5" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" text-anchor="middle">\u2195 ' + escapeHtml(dropTxt) + '</text>' +
+            overlaySvg;
         }
 
         evaluated.sort((a, b) => (b.ser.isTotal ? 1 : 0) - (a.ser.isTotal ? 1 : 0) || (b.val - a.val));
@@ -5656,6 +6212,27 @@ export function handleDashboardHtml(url?: URL): Response {
               '<span class="mono" style="font-weight:600;color:var(--fg);">' + valStr + '</span>' +
             '</span>' +
           '</div>';
+
+          if (activeGapMatch && activeGapMatch.ser.id === ser.id) {
+            const gs = activeGapMatch.sess;
+            const soFar = Math.max(0, gs.peakVal - val);
+            const durS = formatShortDur(Math.round(gs.durMs / 1000));
+            const isCrU = ser.unit === ' cr';
+            const soFarFmt = isCrU ? ('-' + Math.round(soFar) + ' cr') : ('-' + soFar.toFixed(1) + '%');
+            const totDropFmt = isCrU ? ('-' + Math.round(gs.dropVal) + ' cr') : ('-' + gs.dropVal.toFixed(1) + '%');
+            const rangeValsFmt = isCrU
+              ? (Math.round(gs.peakVal) + '\u2192' + Math.round(gs.floorVal))
+              : (gs.peakVal.toFixed(0) + '%\u2192' + gs.floorVal.toFixed(0) + '%');
+            const extraBits = [];
+            if (!isCrU && gs.gwBurn >= 0.1) extraBits.push('-' + gs.gwBurn.toFixed(1) + '% wk');
+            if (gs.turns > 0) extraBits.push(gs.turns + (gs.turns === 1 ? ' turn' : ' turns'));
+            if (gs.op) extraBits.push(gs.op);
+
+            rowsHtml += '<div class="tt-session-box" style="border-left-color:' + ser.stroke + ';">' +
+              '<div>Gap (' + escapeHtml(durS) + '): <b>' + escapeHtml(soFarFmt) + '</b> here · <b>' + escapeHtml(totDropFmt) + '</b> session (' + escapeHtml(rangeValsFmt) + ')</div>' +
+              (extraBits.length > 0 ? ('<div style="color:var(--fg-subtle);font-size:9.5px;">' + escapeHtml(extraBits.join(' · ')) + '</div>') : '') +
+            '</div>';
+          }
         });
 
         overlay.innerHTML = overlaySvg;
@@ -5670,7 +6247,7 @@ export function handleDashboardHtml(url?: URL): Response {
 
         const stageRect = stage.getBoundingClientRect();
         const pxLeft = ev.clientX - stageRect.left;
-        const ttWidth = tt.offsetWidth || 196;
+        const ttWidth = tt.offsetWidth || 216;
         const leftPos = (pxLeft + ttWidth + 20 > stageRect.width) ? Math.max(6, pxLeft - ttWidth - 14) : (pxLeft + 14);
         tt.style.left = leftPos.toFixed(0) + 'px';
       };
@@ -5679,26 +6256,44 @@ export function handleDashboardHtml(url?: URL): Response {
         if (dragStartSvgX === null) return;
         const endX = clientToSvgX(ev.clientX);
         const wasBrush = isDraggingBrush;
+        const wasShift = dragShiftZoom;
         const startX = dragStartSvgX;
         dragStartSvgX = null;
+        dragShiftZoom = false;
         isDraggingBrush = false;
         brushEl.style.display = 'none';
-        if (wasBrush && Math.abs(endX - startX) > 10) {
+
+        if (wasBrush && Math.abs(endX - startX) > 8) {
           const t1 = svgXToTime(Math.min(startX, endX));
           const t2 = svgXToTime(Math.max(startX, endX));
-          if (t2 - t1 >= 120000) {
-            chartZoom = { minT: t1, maxT: t2 };
-            if (viewMode === 'analysis') renderDashboard();
-            renderChart();
+          if (wasShift) {
+            if (t2 - t1 >= 120000) {
+              pinnedRange = null;
+              chartZoom = { minT: t1, maxT: t2 };
+              if (viewMode === 'analysis') renderDashboard();
+              renderChart();
+            }
+          } else if (t2 - t1 >= 30000) {
+            pinnedRange = { minT: t1, maxT: t2 };
+            renderIntervalMeasurement(t1, t2, true);
           }
+        } else if (!wasBrush && pinnedRange) {
+          clearPinnedRange();
         }
       }
 
       svgEl.onpointerup = finishBrush;
       svgEl.onpointercancel = () => {
         dragStartSvgX = null;
+        dragShiftZoom = false;
         isDraggingBrush = false;
         brushEl.style.display = 'none';
+        if (pinnedRange) {
+          renderIntervalMeasurement(pinnedRange.minT, pinnedRange.maxT, true);
+        } else {
+          pinnedOverlay.style.display = 'none';
+          if (rmCard) rmCard.style.display = 'none';
+        }
       };
 
       svgEl.onpointerleave = () => {
